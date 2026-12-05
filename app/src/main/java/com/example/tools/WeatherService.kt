@@ -15,13 +15,21 @@ import org.json.JSONObject
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 
+data class WeatherForecastDay(
+    val date: String,
+    val condition: String,
+    val maxCelsius: Double,
+    val minCelsius: Double
+)
+
 data class WeatherResult(
     val locationName: String,
     val temperatureCelsius: Double,
     val apparentCelsius: Double,
     val humidityPercent: Int,
     val windKmh: Double,
-    val condition: String
+    val condition: String,
+    val forecastDays: List<WeatherForecastDay> = emptyList()
 )
 
 class WeatherService(private val context: Context) {
@@ -41,9 +49,8 @@ class WeatherService(private val context: Context) {
             ) {
                 val deviceLoc = getLastKnownLocation()
                 if (deviceLoc != null) {
-                    Triple(deviceLoc.latitude, deviceLoc.longitude, "Your current location")
+                    Triple(deviceLoc.latitude, deviceLoc.longitude, "Current Location")
                 } else {
-                    // Fallback to London if no location permission & no city specified
                     geocodeCity("London") ?: return@withContext Result.failure(
                         IllegalStateException("Location unavailable. Please specify a city name.")
                     )
@@ -57,7 +64,7 @@ class WeatherService(private val context: Context) {
             val forecastUrl =
                 "https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
                     "&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m" +
-                    "&timezone=auto"
+                    "&daily=weather_code,temperature_2m_max,temperature_2m_min&forecast_days=3&timezone=auto"
             val request = Request.Builder().url(forecastUrl).build()
             client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) {
@@ -72,6 +79,27 @@ class WeatherService(private val context: Context) {
                 val wind = current.optDouble("wind_speed_10m", 0.0)
                 val code = current.optInt("weather_code", 0)
 
+                val forecastList = mutableListOf<WeatherForecastDay>()
+                val daily = json.optJSONObject("daily")
+                if (daily != null) {
+                    val dates = daily.optJSONArray("time")
+                    val codes = daily.optJSONArray("weather_code")
+                    val maxs = daily.optJSONArray("temperature_2m_max")
+                    val mins = daily.optJSONArray("temperature_2m_min")
+                    if (dates != null && codes != null && maxs != null && mins != null) {
+                        for (i in 0 until dates.length()) {
+                            forecastList.add(
+                                WeatherForecastDay(
+                                    date = dates.getString(i),
+                                    condition = mapWmoCode(codes.getInt(i)),
+                                    maxCelsius = maxs.getDouble(i),
+                                    minCelsius = mins.getDouble(i)
+                                )
+                            )
+                        }
+                    }
+                }
+
                 Result.success(
                     WeatherResult(
                         locationName = resolvedName,
@@ -79,7 +107,8 @@ class WeatherService(private val context: Context) {
                         apparentCelsius = apparent,
                         humidityPercent = humidity,
                         windKmh = wind,
-                        condition = mapWmoCode(code)
+                        condition = mapWmoCode(code),
+                        forecastDays = forecastList
                     )
                 )
             }

@@ -11,9 +11,18 @@ import androidx.room.RoomDatabase
         NoteEntity::class,
         TaskEntity::class,
         ChatMessageEntity::class,
-        TimerAlarmEntity::class
+        TimerAlarmEntity::class,
+        ScheduledCallEntity::class,
+        SmartDeviceEntity::class,
+        RoutineEntity::class,
+        HabitEntity::class,
+        ExpenseEntity::class,
+        ShoppingItemEntity::class,
+        GoalEntity::class,
+        JournalEntryEntity::class,
+        MeetingRecordingEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class JarvisDatabase : RoomDatabase() {
@@ -29,7 +38,10 @@ abstract class JarvisDatabase : RoomDatabase() {
                     context.applicationContext,
                     JarvisDatabase::class.java,
                     "jarvis_local.db"
-                ).build().also { INSTANCE = it }
+                )
+                    .fallbackToDestructiveMigration(true)
+                    .build()
+                    .also { INSTANCE = it }
             }
         }
     }

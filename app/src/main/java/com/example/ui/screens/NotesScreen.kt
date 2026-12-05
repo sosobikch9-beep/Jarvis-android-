@@ -47,15 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.NoteEntity
 import com.example.ui.JarvisViewModel
-import com.example.ui.theme.HudBorder
-import com.example.ui.theme.HudCyan
 import com.example.ui.theme.HudRed
-import com.example.ui.theme.HudSurface
-import com.example.ui.theme.HudSurfaceElevated
-import com.example.ui.theme.HudTextMuted
-import com.example.ui.theme.HudTextPrimary
-import com.example.ui.theme.HudTextSecondary
-import com.example.ui.theme.HudVoid
+import com.example.ui.theme.LocalJarvisPalette
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -65,71 +58,44 @@ fun NotesScreen(
     viewModel: JarvisViewModel,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalJarvisPalette.current
     val notes by viewModel.notes.collectAsStateWithLifecycle()
     var editingNote by remember { mutableStateOf<NoteEntity?>(null) }
     var showCreateDialog by remember { mutableStateOf(false) }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 680.dp)
-                    .padding(top = 12.dp, bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp).padding(top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("FIELD NOTES", style = MaterialTheme.typography.headlineMedium, color = HudCyan)
-                    Text(
-                        "${notes.size} archived entries",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = HudTextSecondary
-                    )
+                    Text("FIELD NOTES", style = MaterialTheme.typography.headlineMedium, color = palette.accentPrimary)
+                    Text("${notes.size} archived entries", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                 }
             }
 
             if (notes.isEmpty()) {
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Rounded.Description,
-                            contentDescription = null,
-                            tint = HudCyan.copy(alpha = 0.5f),
-                            modifier = Modifier.size(48.dp)
-                        )
+                        Icon(Icons.Rounded.Description, contentDescription = null, tint = palette.accentPrimary.copy(alpha = 0.5f), modifier = Modifier.size(48.dp))
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text("No notes recorded yet, Sir.", style = MaterialTheme.typography.titleMedium, color = HudTextPrimary)
-                        Text(
-                            "Say \"Take a note...\" or tap + to create one.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = HudTextSecondary
-                        )
+                        Text("No notes recorded yet, Sir.", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text("Say \"Take a note...\" or tap + to create one.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                     }
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .widthIn(max = 680.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth().widthIn(max = 680.dp),
                     contentPadding = PaddingValues(bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     items(notes, key = { it.id }) { note ->
-                        NoteCard(
-                            note = note,
-                            onClick = { editingNote = note },
-                            onDelete = { viewModel.deleteNote(note.id) }
-                        )
+                        NoteCard(note = note, onClick = { editingNote = note }, onDelete = { viewModel.deleteNote(note.id) })
                     }
                 }
             }
@@ -137,50 +103,32 @@ fun NotesScreen(
 
         FloatingActionButton(
             onClick = { showCreateDialog = true },
-            containerColor = HudCyan,
-            contentColor = HudVoid,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .testTag("add_note_fab")
+            containerColor = palette.accentPrimary,
+            contentColor = palette.voidBg,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).testTag("add_note_fab")
         ) {
             Icon(Icons.Rounded.Add, contentDescription = "Add note")
         }
     }
 
     if (showCreateDialog) {
-        NoteEditorDialog(
-            initialTitle = "",
-            initialContent = "",
-            dialogTitle = "New Note",
-            onDismiss = { showCreateDialog = false },
-            onSave = { title, content ->
-                viewModel.addNote(title, content)
-                showCreateDialog = false
-            }
-        )
+        NoteEditorDialog("", "", "New Note", { showCreateDialog = false }) { t, c ->
+            viewModel.addNote(t, c)
+            showCreateDialog = false
+        }
     }
 
     editingNote?.let { note ->
-        NoteEditorDialog(
-            initialTitle = note.title,
-            initialContent = note.content,
-            dialogTitle = "Edit Note",
-            onDismiss = { editingNote = null },
-            onSave = { title, content ->
-                viewModel.updateNote(note.copy(title = title, content = content))
-                editingNote = null
-            }
-        )
+        NoteEditorDialog(note.title, note.content, "Edit Note", { editingNote = null }) { t, c ->
+            viewModel.updateNote(note.copy(title = t, content = c))
+            editingNote = null
+        }
     }
 }
 
 @Composable
-private fun NoteCard(
-    note: NoteEntity,
-    onClick: () -> Unit,
-    onDelete: () -> Unit
-) {
+private fun NoteCard(note: NoteEntity, onClick: () -> Unit, onDelete: () -> Unit) {
+    val palette = LocalJarvisPalette.current
     val dateStr = remember(note.updatedAt) {
         SimpleDateFormat("MMM d • HH:mm", Locale.getDefault()).format(Date(note.updatedAt))
     }
@@ -188,51 +136,23 @@ private fun NoteCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(HudSurface)
-            .border(1.dp, HudBorder, MaterialTheme.shapes.medium)
+            .background(palette.surface)
+            .border(1.dp, palette.border, MaterialTheme.shapes.medium)
             .clickable(onClick = onClick)
             .padding(14.dp)
             .testTag("note_card_${note.id}")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Text(
-                text = note.title,
-                style = MaterialTheme.typography.titleMedium,
-                color = HudCyan,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.minimumInteractiveComponentSize()
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.DeleteOutline,
-                    contentDescription = "Delete note ${note.title}",
-                    tint = HudRed.copy(alpha = 0.85f)
-                )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text(note.title, style = MaterialTheme.typography.titleMedium, color = palette.accentPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = onDelete, modifier = Modifier.minimumInteractiveComponentSize()) {
+                Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete note ${note.title}", tint = HudRed.copy(alpha = 0.85f))
             }
         }
         if (note.content.isNotBlank()) {
-            Text(
-                text = note.content,
-                style = MaterialTheme.typography.bodyMedium,
-                color = HudTextPrimary,
-                maxLines = 4,
-                overflow = TextOverflow.Ellipsis
-            )
+            Text(note.content, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary, maxLines = 4, overflow = TextOverflow.Ellipsis)
             Spacer(modifier = Modifier.height(8.dp))
         }
-        Text(
-            text = dateStr,
-            style = MaterialTheme.typography.labelSmall,
-            color = HudTextMuted
-        )
+        Text(dateStr, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
     }
 }
 
@@ -244,60 +164,34 @@ private fun NoteEditorDialog(
     onDismiss: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
+    val palette = LocalJarvisPalette.current
     var title by remember { mutableStateOf(initialTitle) }
     var content by remember { mutableStateOf(initialContent) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = HudSurfaceElevated,
-        title = { Text(dialogTitle, color = HudCyan) },
+        containerColor = palette.surfaceElevated,
+        title = { Text(dialogTitle, color = palette.accentPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Title") },
-                    singleLine = true,
+                    value = title, onValueChange = { title = it }, label = { Text("Title") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = HudCyan,
-                        unfocusedBorderColor = HudBorder,
-                        focusedTextColor = HudTextPrimary,
-                        unfocusedTextColor = HudTextPrimary
-                    )
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accentPrimary, unfocusedBorderColor = palette.border, focusedTextColor = palette.textPrimary, unfocusedTextColor = palette.textPrimary)
                 )
                 OutlinedTextField(
-                    value = content,
-                    onValueChange = { content = it },
-                    label = { Text("Content") },
-                    minLines = 3,
-                    maxLines = 6,
+                    value = content, onValueChange = { content = it }, label = { Text("Content") }, minLines = 3, maxLines = 6,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = HudCyan,
-                        unfocusedBorderColor = HudBorder,
-                        focusedTextColor = HudTextPrimary,
-                        unfocusedTextColor = HudTextPrimary
-                    )
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accentPrimary, unfocusedBorderColor = palette.border, focusedTextColor = palette.textPrimary, unfocusedTextColor = palette.textPrimary)
                 )
             }
         },
         confirmButton = {
             Button(
-                onClick = {
-                    if (title.isNotBlank() || content.isNotBlank()) {
-                        onSave(title.ifBlank { "Quick Note" }, content)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = HudCyan, contentColor = HudVoid)
-            ) {
-                Text("Save")
-            }
+                onClick = { if (title.isNotBlank() || content.isNotBlank()) onSave(title.ifBlank { "Quick Note" }, content) },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg)
+            ) { Text("Save") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = HudTextSecondary)
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textSecondary) } }
     )
 }

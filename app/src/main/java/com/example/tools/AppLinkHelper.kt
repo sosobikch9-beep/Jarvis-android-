@@ -36,8 +36,24 @@ object AppLinkHelper {
                 }
                 Intent(Intent.ACTION_VIEW, Uri.parse(url))
             }
+            cleanTarget == "spotify" -> {
+                val url = if (value.isNotBlank()) {
+                    "https://open.spotify.com/search/${URLEncoder.encode(value, "UTF-8")}"
+                } else {
+                    "https://open.spotify.com"
+                }
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            }
+            cleanTarget == "telegram" -> {
+                val url = if (value.isNotBlank()) {
+                    "https://t.me/share/url?url=${URLEncoder.encode("https://t.me", "UTF-8")}&text=${URLEncoder.encode(value, "UTF-8")}"
+                } else {
+                    "https://t.me/"
+                }
+                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+            }
             cleanTarget == "whatsapp" -> {
-                val url = if (value.startsWith("+") || value.all { it.isDigit() || it == ' ' }) {
+                val url = if (value.startsWith("+") || (value.isNotBlank() && value.all { it.isDigit() || it == ' ' })) {
                     val digits = value.filter { it.isDigit() }
                     "https://wa.me/$digits"
                 } else if (value.isNotBlank()) {
@@ -47,13 +63,21 @@ object AppLinkHelper {
                 }
                 Intent(Intent.ACTION_VIEW, Uri.parse(url))
             }
-            cleanTarget == "maps" || cleanTarget == "map" || cleanTarget == "navigation" -> {
+            cleanTarget == "maps" || cleanTarget == "map" || cleanTarget == "navigation" || cleanTarget == "directions" -> {
                 val uri = if (value.isNotBlank()) {
                     Uri.parse("geo:0,0?q=${Uri.encode(value)}")
                 } else {
                     Uri.parse("geo:0,0")
                 }
                 Intent(Intent.ACTION_VIEW, uri)
+            }
+            cleanTarget == "flight" || cleanTarget == "flights" -> {
+                val q = URLEncoder.encode("flight status $value", "UTF-8")
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$q"))
+            }
+            cleanTarget == "package" || cleanTarget == "tracking" -> {
+                val q = URLEncoder.encode("track package $value", "UTF-8")
+                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$q"))
             }
             cleanTarget.startsWith("http://") || cleanTarget.startsWith("https://") -> {
                 Intent(Intent.ACTION_VIEW, Uri.parse(target.trim()))

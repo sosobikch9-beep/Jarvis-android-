@@ -54,89 +54,53 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.TaskEntity
 import com.example.ui.JarvisViewModel
 import com.example.ui.theme.HudAmber
-import com.example.ui.theme.HudBorder
-import com.example.ui.theme.HudCyan
 import com.example.ui.theme.HudGreen
 import com.example.ui.theme.HudRed
-import com.example.ui.theme.HudSurface
-import com.example.ui.theme.HudSurfaceElevated
-import com.example.ui.theme.HudSurfaceHighlight
-import com.example.ui.theme.HudTextMuted
-import com.example.ui.theme.HudTextPrimary
-import com.example.ui.theme.HudTextSecondary
-import com.example.ui.theme.HudVoid
+import com.example.ui.theme.LocalJarvisPalette
 
 @Composable
 fun TasksScreen(
     viewModel: JarvisViewModel,
     modifier: Modifier = Modifier
 ) {
+    val palette = LocalJarvisPalette.current
     val tasks by viewModel.tasks.collectAsStateWithLifecycle()
     var showAddDialog by remember { mutableStateOf(false) }
-
     val openCount = tasks.count { !it.isCompleted }
 
     Box(modifier = modifier.fillMaxSize()) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 680.dp)
-                    .padding(top = 12.dp, bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth().widthIn(max = 680.dp).padding(top = 12.dp, bottom = 10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column {
-                    Text("DIRECTIVES", style = MaterialTheme.typography.headlineMedium, color = HudCyan)
-                    Text(
-                        "$openCount active • ${tasks.size - openCount} completed",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = HudTextSecondary
-                    )
+                    Text("DIRECTIVES", style = MaterialTheme.typography.headlineMedium, color = palette.accentPrimary)
+                    Text("$openCount active • ${tasks.size - openCount} completed", style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
                 }
             }
 
             if (tasks.isEmpty()) {
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
+                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            imageVector = Icons.Rounded.TaskAlt,
-                            contentDescription = null,
-                            tint = HudCyan.copy(alpha = 0.5f),
-                            modifier = Modifier.size(48.dp)
-                        )
+                        Icon(Icons.Rounded.TaskAlt, contentDescription = null, tint = palette.accentPrimary.copy(alpha = 0.5f), modifier = Modifier.size(48.dp))
                         Spacer(modifier = Modifier.height(10.dp))
-                        Text("All clear, Sir.", style = MaterialTheme.typography.titleMedium, color = HudTextPrimary)
-                        Text(
-                            "Say \"Add a task...\" or tap + to schedule a directive.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = HudTextSecondary
-                        )
+                        Text("All clear, Sir.", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                        Text("Say \"Add a task...\" or tap + to schedule a directive.", style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                     }
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .widthIn(max = 680.dp),
+                    modifier = Modifier.weight(1f).fillMaxWidth().widthIn(max = 680.dp),
                     contentPadding = PaddingValues(bottom = 88.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(tasks, key = { it.id }) { task ->
-                        TaskRow(
-                            task = task,
-                            onToggle = { viewModel.toggleTask(task) },
-                            onDelete = { viewModel.deleteTask(task.id) }
-                        )
+                        TaskRow(task = task, onToggle = { viewModel.toggleTask(task) }, onDelete = { viewModel.deleteTask(task.id) })
                     }
                 }
             }
@@ -144,46 +108,37 @@ fun TasksScreen(
 
         FloatingActionButton(
             onClick = { showAddDialog = true },
-            containerColor = HudCyan,
-            contentColor = HudVoid,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(20.dp)
-                .testTag("add_task_fab")
+            containerColor = palette.accentPrimary,
+            contentColor = palette.voidBg,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(20.dp).testTag("add_task_fab")
         ) {
             Icon(Icons.Rounded.Add, contentDescription = "Add task")
         }
     }
 
     if (showAddDialog) {
-        AddTaskDialog(
-            onDismiss = { showAddDialog = false },
-            onAdd = { title, priority ->
-                viewModel.addTask(title, priority)
-                showAddDialog = false
-            }
-        )
+        AddTaskDialog(onDismiss = { showAddDialog = false }) { title, priority ->
+            viewModel.addTask(title, priority)
+            showAddDialog = false
+        }
     }
 }
 
 @Composable
-private fun TaskRow(
-    task: TaskEntity,
-    onToggle: () -> Unit,
-    onDelete: () -> Unit
-) {
+private fun TaskRow(task: TaskEntity, onToggle: () -> Unit, onDelete: () -> Unit) {
+    val palette = LocalJarvisPalette.current
     val priorityColor = when (task.priority) {
         "High" -> HudAmber
-        "Low" -> HudTextMuted
-        else -> HudCyan
+        "Low" -> palette.textMuted
+        else -> palette.accentPrimary
     }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(MaterialTheme.shapes.medium)
-            .background(if (task.isCompleted) HudSurface.copy(alpha = 0.65f) else HudSurface)
-            .border(1.dp, if (task.isCompleted) HudBorder.copy(alpha = 0.5f) else HudBorder, MaterialTheme.shapes.medium)
+            .background(if (task.isCompleted) palette.surface.copy(alpha = 0.65f) else palette.surface)
+            .border(1.dp, if (task.isCompleted) palette.border.copy(alpha = 0.5f) else palette.border, MaterialTheme.shapes.medium)
             .clickable(onClick = onToggle)
             .padding(horizontal = 12.dp, vertical = 10.dp)
             .testTag("task_item_${task.id}"),
@@ -191,82 +146,51 @@ private fun TaskRow(
     ) {
         IconButton(
             onClick = onToggle,
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .testTag("task_checkbox_${task.id}")
+            modifier = Modifier.minimumInteractiveComponentSize().testTag("task_checkbox_${task.id}")
         ) {
             Icon(
                 imageVector = if (task.isCompleted) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
                 contentDescription = if (task.isCompleted) "Mark incomplete" else "Mark complete",
-                tint = if (task.isCompleted) HudGreen else HudCyan
+                tint = if (task.isCompleted) HudGreen else palette.accentPrimary
             )
         }
-
         Spacer(modifier = Modifier.width(6.dp))
-
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = task.title,
-                style = MaterialTheme.typography.bodyLarge.copy(
-                    textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None
-                ),
-                color = if (task.isCompleted) HudTextMuted else HudTextPrimary
+                style = MaterialTheme.typography.bodyLarge.copy(textDecoration = if (task.isCompleted) TextDecoration.LineThrough else TextDecoration.None),
+                color = if (task.isCompleted) palette.textMuted else palette.textPrimary
             )
             Spacer(modifier = Modifier.height(3.dp))
             Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(priorityColor.copy(alpha = 0.14f))
-                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                modifier = Modifier.clip(RoundedCornerShape(6.dp)).background(priorityColor.copy(alpha = 0.14f)).padding(horizontal = 7.dp, vertical = 2.dp)
             ) {
-                Text(
-                    text = task.priority.uppercase(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = priorityColor
-                )
+                Text(task.priority.uppercase(), style = MaterialTheme.typography.labelSmall, color = priorityColor)
             }
         }
-
-        IconButton(
-            onClick = onDelete,
-            modifier = Modifier.minimumInteractiveComponentSize()
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.DeleteOutline,
-                contentDescription = "Delete task ${task.title}",
-                tint = HudRed.copy(alpha = 0.85f)
-            )
+        IconButton(onClick = onDelete, modifier = Modifier.minimumInteractiveComponentSize()) {
+            Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete task ${task.title}", tint = HudRed.copy(alpha = 0.85f))
         }
     }
 }
 
 @Composable
-private fun AddTaskDialog(
-    onDismiss: () -> Unit,
-    onAdd: (String, String) -> Unit
-) {
+private fun AddTaskDialog(onDismiss: () -> Unit, onAdd: (String, String) -> Unit) {
+    val palette = LocalJarvisPalette.current
     var title by remember { mutableStateOf("") }
     var priority by remember { mutableStateOf("Normal") }
     val priorities = listOf("High", "Normal", "Low")
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = HudSurfaceElevated,
-        title = { Text("New Directive", color = HudCyan) },
+        containerColor = palette.surfaceElevated,
+        title = { Text("New Directive", color = palette.accentPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    label = { Text("Task description") },
-                    singleLine = true,
+                    value = title, onValueChange = { title = it }, label = { Text("Task description") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = HudCyan,
-                        unfocusedBorderColor = HudBorder,
-                        focusedTextColor = HudTextPrimary,
-                        unfocusedTextColor = HudTextPrimary
-                    )
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accentPrimary, unfocusedBorderColor = palette.border, focusedTextColor = palette.textPrimary, unfocusedTextColor = palette.textPrimary)
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     priorities.forEach { p ->
@@ -274,11 +198,7 @@ private fun AddTaskDialog(
                             selected = priority == p,
                             onClick = { priority = p },
                             label = { Text(p) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                containerColor = HudSurface,
-                                selectedContainerColor = HudSurfaceHighlight,
-                                selectedLabelColor = HudCyan
-                            )
+                            colors = FilterChipDefaults.filterChipColors(containerColor = palette.surface, selectedContainerColor = palette.surfaceHighlight, selectedLabelColor = palette.accentPrimary)
                         )
                     }
                 }
@@ -286,18 +206,10 @@ private fun AddTaskDialog(
         },
         confirmButton = {
             Button(
-                onClick = {
-                    if (title.isNotBlank()) onAdd(title, priority)
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = HudCyan, contentColor = HudVoid)
-            ) {
-                Text("Add")
-            }
+                onClick = { if (title.isNotBlank()) onAdd(title, priority) },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg)
+            ) { Text("Add") }
         },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", color = HudTextSecondary)
-            }
-        }
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel", color = palette.textSecondary) } }
     )
 }

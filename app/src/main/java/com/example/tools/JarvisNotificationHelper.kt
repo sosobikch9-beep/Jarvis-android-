@@ -20,7 +20,7 @@ import com.example.R
 
 object JarvisNotificationHelper {
     private const val CHANNEL_ID = "jarvis_timers_alarms"
-    private const val CHANNEL_NAME = "JARVIS Timers & Alarms"
+    private const val CHANNEL_NAME = "JARVIS Timers, Alarms & Calls"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -31,7 +31,7 @@ object JarvisNotificationHelper {
                     CHANNEL_NAME,
                     NotificationManager.IMPORTANCE_HIGH
                 ).apply {
-                    description = "Alerts for JARVIS timers and alarms"
+                    description = "Alerts for JARVIS timers, alarms, and incoming calls"
                     enableVibration(true)
                 }
                 manager.createNotificationChannel(channel)
@@ -43,7 +43,15 @@ object JarvisNotificationHelper {
         ensureChannel(context)
         vibrateBriefly(context)
         playAlertChime(context)
+        postNotification(context, id.toInt(), title, message, isCall = false)
+    }
 
+    fun notifyIncomingCall(context: Context, callId: Long, title: String, message: String) {
+        ensureChannel(context)
+        postNotification(context, (10_000 + callId).toInt(), "Incoming Call: $title", message, isCall = true)
+    }
+
+    private fun postNotification(context: Context, notifId: Int, title: String, message: String, isCall: Boolean) {
         val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
@@ -52,7 +60,6 @@ object JarvisNotificationHelper {
         } else {
             true
         }
-
         if (!canNotify) return
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
@@ -60,22 +67,26 @@ object JarvisNotificationHelper {
         }
         val pendingIntent = PendingIntent.getActivity(
             context,
-            id.toInt(),
+            notifId,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher_round)
             .setContentTitle(title)
             .setContentText(message)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
-            .build()
+
+        if (isCall) {
+            builder.setCategory(NotificationCompat.CATEGORY_CALL)
+                .setFullScreenIntent(pendingIntent, true)
+        }
 
         try {
-            NotificationManagerCompat.from(context).notify(id.toInt(), notification)
+            NotificationManagerCompat.from(context).notify(notifId, builder.build())
         } catch (_: SecurityException) {
         }
     }

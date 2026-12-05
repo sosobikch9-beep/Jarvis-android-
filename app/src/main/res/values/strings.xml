@@ -1,6 +1,7 @@
 <resources>
     <string name="app_name">JARVIS</string>
     <string name="tab_talk">Talk</string>
+    <string name="tab_hub">Hub</string>
     <string name="tab_notes">Notes</string>
     <string name="tab_tasks">Tasks</string>
     <string name="tab_memory">Memory</string>
@@ -15,5 +16,5 @@
     <string name="wake_phrase_mode">Hey Jarvis</string>
     <string name="vision_prompt_default">What am I looking at, Jarvis?</string>
     <string name="clear_data_title">Purge Local Memory &amp; Data</string>
-    <string name="clear_data_message">This will erase all stored memories, notes, tasks, timers, and conversation history on this device, Sir. Are you certain?</string>
+    <string name="clear_data_message">This will erase all stored memories, notes, tasks, calls, devices, and conversation history on this device, Sir. Are you certain?</string>
 </resources>
