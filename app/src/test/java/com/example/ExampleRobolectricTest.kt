@@ -7,14 +7,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.core.ensureFirebaseInitialized
 import com.example.data.local.JarvisDatabase
 import com.example.data.prefs.SettingsRepository
 import com.example.data.repository.JarvisRepository
 import com.example.ui.OrbState
 import com.example.ui.components.JarvisOrb
 import com.example.ui.theme.JarvisTheme
+import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -81,5 +84,13 @@ class ExampleRobolectricTest {
         composeTestRule.mainClock.advanceTimeBy(200L)
         composeTestRule.onNodeWithTag("jarvis_orb").assertIsDisplayed()
         composeTestRule.onNodeWithText("PROCESSING…").assertIsDisplayed()
+    }
+
+    @Test
+    fun `firebase app initializes from google services config`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val app = ensureFirebaseInitialized(context)
+        assertNotNull("Expected FirebaseApp to initialize from google-services.json", app)
+        assertTrue(FirebaseApp.getApps(context).isNotEmpty())
     }
 }

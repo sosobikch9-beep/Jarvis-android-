@@ -15,16 +15,38 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
+fun ensureFirebaseInitialized(context: Context): FirebaseApp? {
+    val appContext = context.applicationContext ?: context
+    return try {
+        FirebaseApp.getApps(appContext).firstOrNull()?.let { return it }
+        val initialized = FirebaseApp.initializeApp(appContext)
+        if (initialized == null) {
+            val googleAppIdRes = appContext.resources.getIdentifier(
+                "google_app_id",
+                "string",
+                appContext.packageName
+            )
+            Log.e(
+                TAG,
+                "FirebaseApp.initializeApp returned null (google_app_id resId=$googleAppIdRes). " +
+                    "Ensure app/google-services.json is included in the build."
+            )
+        }
+        initialized
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to initialize FirebaseApp", e)
+        null
+    }
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
-        if (FirebaseApp.getApps(context).isEmpty()) {
-            FirebaseApp.initializeApp(context)
-        }
+        val firebaseApp = ensureFirebaseInitialized(context) ?: return
 
         if (BuildConfig.DEBUG) {
             val debugToken = intent?.getStringExtra(DEBUG_TOKEN_EXTRA)
             if (!debugToken.isNullOrEmpty()) {
-                val persistenceKey = FirebaseApp.getInstance().persistenceKey
+                val persistenceKey = firebaseApp.persistenceKey
                 val prefs = context.getSharedPreferences(
                     "$DEBUG_STORE_PREFIX$persistenceKey",
                     Context.MODE_PRIVATE

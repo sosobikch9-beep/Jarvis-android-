@@ -3,6 +3,7 @@ package com.example.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import com.example.core.ensureFirebaseInitialized
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.MemoryEntryEntity
 import com.example.data.local.RoutineEntity
@@ -477,6 +478,14 @@ class JarvisAiService(
         return built
     }
 
+    private fun requireFirebaseReady() {
+        if (ensureFirebaseInitialized(context) == null) {
+            throw IllegalStateException(
+                "Firebase is not initialized in this APK build (missing google-services.json configuration). Ensure app/google-services.json is included when building the APK."
+            )
+        }
+    }
+
     private fun buildSystemPrompt(
         memories: List<MemoryEntryEntity>,
         devices: List<SmartDeviceEntity>,
@@ -580,6 +589,7 @@ class JarvisAiService(
         onStreamChunk: (String) -> Unit,
         onToolActivity: (String) -> Unit
     ): JarvisReplyResult = coroutineScope {
+        requireFirebaseReady()
         val devicesDeferred = async(Dispatchers.IO) { repository.getSmartDevicesOnce() }
         val routinesDeferred = async(Dispatchers.IO) { repository.getRoutinesOnce() }
         val callsDeferred = async(Dispatchers.IO) { repository.getAllCallsOnce() }
@@ -690,6 +700,7 @@ class JarvisAiService(
         memories: List<MemoryEntryEntity>,
         onStreamChunk: (String) -> Unit
     ): JarvisReplyResult {
+        requireFirebaseReady()
         val systemPrompt = buildSystemPrompt(memories, emptyList(), emptyList(), emptyList(), settings)
         val primary = buildModel(settings.model.modelId, systemPrompt, includeTools = false)
         val fallback = buildModel(JarvisGeminiModel.FLASH_LITE_3_5.modelId, systemPrompt, includeTools = false)
@@ -723,6 +734,7 @@ class JarvisAiService(
     }
 
     suspend fun analyzeLiveCameraFrame(bitmap: Bitmap): String {
+        requireFirebaseReady()
         return withTimeout(LIVE_CAM_TIMEOUT_MS) {
             val contentInput = content("user") {
                 image(bitmap)
@@ -734,6 +746,7 @@ class JarvisAiService(
     }
 
     suspend fun generateSummary(prompt: String, fallbackModelOnly: Boolean = true): String {
+        requireFirebaseReady()
         val model = if (fallbackModelOnly) {
             buildModel(JarvisGeminiModel.FLASH_LITE_3_5.modelId, "You are JARVIS, a crisp British butler.", includeTools = false)
         } else {
@@ -1332,6 +1345,7 @@ class JarvisAiService(
 
     private suspend fun performGroundedWebSearch(promptText: String, deep: Boolean = false): String {
         return try {
+            requireFirebaseReady()
             val primary = if (deep) groundedDeepModel else groundedPrimaryModel
             runWithFallback(primary, groundedPrimaryModel) { model ->
                 model.generateContent(promptText).text ?: "No live web summary returned."

@@ -23,6 +23,7 @@ import android.speech.tts.Voice
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.os.HandlerCompat
+import com.example.core.ensureFirebaseInitialized
 import com.example.data.prefs.GeminiPrebuiltVoice
 import com.example.data.prefs.JarvisLanguage
 import com.example.data.prefs.JarvisMode
@@ -306,6 +307,7 @@ class JarvisVoiceEngine(
 
     private suspend fun tryGeminiTts(text: String): Boolean {
         return try {
+            if (ensureFirebaseInitialized(context) == null) return false
             withTimeout(5_000L) {
                 val ttsModel = getCachedGeminiTtsModel(currentGeminiVoice.voiceName)
                 val response = ttsModel.generateContent("Speak: $text")

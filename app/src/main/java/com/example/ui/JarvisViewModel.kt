@@ -1165,6 +1165,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private fun friendlyErrorMessage(e: Exception): String {
         val raw = e.localizedMessage.orEmpty()
         return when {
+            raw.contains("Default FirebaseApp is not initialized", ignoreCase = true) ||
+                raw.contains("google-services.json", ignoreCase = true) ->
+                "Apologies, Sir. Firebase failed to initialize in this APK build because app/google-services.json was missing when the APK was compiled."
             raw.contains("403", ignoreCase = true) || raw.contains("App Check", ignoreCase = true) ->
                 "Apologies, Sir. Security attestation (App Check) was declined: $raw"
             raw.contains("429", ignoreCase = true) || raw.contains("quota", ignoreCase = true) ->

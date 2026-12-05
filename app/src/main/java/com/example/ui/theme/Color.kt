@@ -2,29 +2,29 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Stark Blue (Default)
-val HudVoid = Color(0xFF040810)
-val HudAbyss = Color(0xFF070E1A)
-val HudSurface = Color(0xFF0B1526)
-val HudSurfaceElevated = Color(0xFF102038)
-val HudSurfaceHighlight = Color(0xFF172D4D)
+// Midnight Cosmic Blue (Default — inspired by holographic cosmic glass UI)
+val HudVoid = Color(0xFF030612)
+val HudAbyss = Color(0xFF070D20)
+val HudSurface = Color(0xFF0B1329)
+val HudSurfaceElevated = Color(0xFF111D3B)
+val HudSurfaceHighlight = Color(0xFF192A54)
 
-val HudCyan = Color(0xFF00E5FF)
-val HudCyanDim = Color(0xFF0097B2)
-val HudBlue = Color(0xFF2979FF)
-val HudAzure = Color(0xFF38BDF8)
-val HudTeal = Color(0xFF64FFDA)
+val HudCyan = Color(0xFF38BDF8)
+val HudCyanDim = Color(0xFF0EA5E9)
+val HudBlue = Color(0xFF5B7CFA)
+val HudAzure = Color(0xFF60A5FA)
+val HudTeal = Color(0xFFB366FF)
 
-val HudTextPrimary = Color(0xFFE6F4FF)
-val HudTextSecondary = Color(0xFF8FAAC9)
-val HudTextMuted = Color(0xFF567091)
+val HudTextPrimary = Color(0xFFF0F5FF)
+val HudTextSecondary = Color(0xFF93A8D4)
+val HudTextMuted = Color(0xFF5A6F9B)
 
-val HudBorder = Color(0xFF1C385E)
-val HudBorderGlow = Color(0xFF00B8D4)
+val HudBorder = Color(0xFF213564)
+val HudBorderGlow = Color(0xFF3B82F6)
 
-val HudAmber = Color(0xFFFFB300)
-val HudRed = Color(0xFFFF5252)
-val HudGreen = Color(0xFF00E676)
+val HudAmber = Color(0xFFFFB84D)
+val HudRed = Color(0xFFFF5C75)
+val HudGreen = Color(0xFF34D399)
 
 // Mark 85 Gold-Red Palette
 val Mark85Void = Color(0xFF0B0607)

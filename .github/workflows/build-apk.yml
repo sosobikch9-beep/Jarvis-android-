@@ -41,6 +41,18 @@ jobs:
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
 
+      - name: Verify google-services.json
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -s app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+          fi
+          if [ ! -s app/google-services.json ]; then
+            echo "::error::app/google-services.json is missing! Commit app/google-services.json or set GOOGLE_SERVICES_JSON_BASE64 secret so Firebase initializes."
+            exit 1
+          fi
+
       - name: Build Debug APK
         run: |
           chmod +x gradlew

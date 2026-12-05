@@ -12,23 +12,24 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -44,9 +45,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -70,16 +71,16 @@ fun JarvisOrb(
     isWakeActive: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    maxDiameter: Dp = 200.dp
+    maxDiameter: Dp = 152.dp
 ) {
     val palette = LocalJarvisPalette.current
     val infinite = rememberInfiniteTransition(label = "jarvis_orb_transition")
 
     val idleBreath by infinite.animateFloat(
-        initialValue = 0.95f,
-        targetValue = 1.04f,
+        initialValue = 0.96f,
+        targetValue = 1.03f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = FastOutSlowInEasing),
+            animation = tween(2500, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "idle_breath"
@@ -89,7 +90,7 @@ fun JarvisOrb(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(1350, easing = FastOutSlowInEasing),
+            animation = tween(1300, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "listen_expand"
@@ -99,17 +100,17 @@ fun JarvisOrb(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(2600, easing = LinearEasing),
+            animation = tween(2800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "swirl_angle"
     )
 
     val speakPulse by infinite.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.14f,
+        initialValue = 0.94f,
+        targetValue = 1.10f,
         animationSpec = infiniteRepeatable(
-            animation = tween(400, easing = FastOutSlowInEasing),
+            animation = tween(420, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "speak_pulse"
@@ -119,7 +120,7 @@ fun JarvisOrb(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
         animationSpec = infiniteRepeatable(
-            animation = tween(950, easing = LinearEasing),
+            animation = tween(920, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "wave_phase"
@@ -133,7 +134,7 @@ fun JarvisOrb(
 
     val targetScale = when (state) {
         OrbState.IDLE -> idleBreath
-        OrbState.LISTENING -> 1.03f + smoothedRms * 0.14f
+        OrbState.LISTENING -> 1.03f + smoothedRms * 0.12f
         OrbState.THINKING -> 1.0f + 0.025f * sin(swirlAngle * PI.toFloat() / 180f)
         OrbState.SPEAKING -> speakPulse
     }
@@ -144,342 +145,235 @@ fun JarvisOrb(
         label = "active_scale"
     )
 
-    val coreColor by animateColorAsState(
+    val primaryGlow by animateColorAsState(
         targetValue = when (state) {
             OrbState.IDLE -> palette.accentPrimary
-            OrbState.LISTENING -> palette.accentSecondary
-            OrbState.THINKING -> palette.accentPrimary
+            OrbState.LISTENING -> palette.accentPrimary
+            OrbState.THINKING -> palette.accentSecondary
             OrbState.SPEAKING -> palette.accentTertiary
         },
-        animationSpec = tween(350),
-        label = "core_color"
+        animationSpec = tween(320),
+        label = "primary_glow"
     )
 
-    val haloColor by animateColorAsState(
+    val secondaryGlow by animateColorAsState(
         targetValue = when (state) {
-            OrbState.IDLE -> palette.accentPrimary.copy(alpha = 0.42f)
-            OrbState.LISTENING -> palette.accentSecondary.copy(alpha = 0.72f)
-            OrbState.THINKING -> palette.accentSecondary.copy(alpha = 0.64f)
-            OrbState.SPEAKING -> palette.accentTertiary.copy(alpha = 0.76f)
+            OrbState.IDLE -> palette.accentTertiary
+            OrbState.LISTENING -> palette.accentTertiary
+            OrbState.THINKING -> palette.accentPrimary
+            OrbState.SPEAKING -> palette.accentPrimary
         },
-        animationSpec = tween(350),
-        label = "halo_color"
+        animationSpec = tween(320),
+        label = "secondary_glow"
     )
 
     val orbCd = stringResource(R.string.orb_cd)
-    val stateLabel = when (state) {
-        OrbState.IDLE -> if (isWakeActive) "STANDBY • HEY JARVIS" else "STANDBY • TAP TO SPEAK"
-        OrbState.LISTENING -> "LISTENING"
-        OrbState.THINKING -> "PROCESSING"
-        OrbState.SPEAKING -> "SPEAKING • TAP TO INTERRUPT"
+    val primaryTitle = when (state) {
+        OrbState.IDLE -> if (isWakeActive) "Standby · Hey Jarvis" else "Standby"
+        OrbState.LISTENING -> "Listening…"
+        OrbState.THINKING -> "PROCESSING…"
+        OrbState.SPEAKING -> "Speaking…"
+    }
+    val subHint = when (state) {
+        OrbState.IDLE -> "Tap to speak"
+        OrbState.LISTENING -> "Tap to finish"
+        OrbState.THINKING -> "Synthesizing response"
+        OrbState.SPEAKING -> "Tap to interrupt"
     }
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
     ) {
         BoxWithConstraints(
             contentAlignment = Alignment.Center,
             modifier = Modifier.fillMaxWidth()
         ) {
-            val responsiveSize = minOf(maxWidth * 0.52f, maxDiameter).coerceAtLeast(134.dp)
+            val orbSize = minOf(maxWidth * 0.34f, maxDiameter).coerceIn(106.dp, 152.dp)
             val interactionSource = remember { MutableInteractionSource() }
 
+            // Symmetric flanking equalizer waves behind the orb (inspired by cosmic mic halo)
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(orbSize * 0.85f)
+            ) {
+                val centerX = size.width / 2f
+                val centerY = size.height / 2f
+                val orbRadius = (orbSize.toPx() / 2f) * 0.78f
+                val waveStartGap = orbRadius + 10.dp.toPx()
+                val availableWing = (centerX - waveStartGap - 16.dp.toPx()).coerceAtLeast(24.dp.toPx())
+                val barsPerSide = 14
+                val barWidth = 2.6.dp.toPx()
+                val step = availableWing / barsPerSide
+
+                val amplitudeMultiplier = when (state) {
+                    OrbState.LISTENING -> 0.45f + smoothedRms * 0.55f
+                    OrbState.SPEAKING -> 0.85f
+                    OrbState.THINKING -> 0.55f
+                    OrbState.IDLE -> if (isWakeActive) 0.36f else 0.24f
+                }
+
+                for (i in 0 until barsPerSide) {
+                    val progress = i.toFloat() / barsPerSide.toFloat()
+                    val envelope = (1f - progress * 0.78f).coerceAtLeast(0.15f)
+                    val wave = 0.22f + 0.78f * abs(sin(wavePhase + i * 0.55f))
+                    val barHeight = (size.height * 0.62f * envelope * wave * amplitudeMultiplier)
+                        .coerceIn(4.dp.toPx(), size.height * 0.74f)
+                    val alpha = (0.72f * envelope).coerceIn(0.14f, 0.75f)
+                    val barColor = if (i % 3 == 0) secondaryGlow.copy(alpha = alpha) else primaryGlow.copy(alpha = alpha)
+
+                    val rightX = centerX + waveStartGap + i * step
+                    val leftX = centerX - waveStartGap - i * step - barWidth
+                    val topY = centerY - barHeight / 2f
+
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(rightX, topY),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    )
+                    drawRoundRect(
+                        color = barColor,
+                        topLeft = Offset(leftX, topY),
+                        size = Size(barWidth, barHeight),
+                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                    )
+                }
+            }
+
+            // Interactive Dual-Tone Glowing Neon Orb
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(responsiveSize)
+                    .size(orbSize)
                     .minimumInteractiveComponentSize()
                     .clip(CircleShape)
                     .clickable(
                         interactionSource = interactionSource,
-                        indication = ripple(bounded = false, color = palette.accentPrimary),
+                        indication = ripple(bounded = false, color = primaryGlow),
                         role = Role.Button,
                         onClick = onClick
                     )
                     .testTag("jarvis_orb")
-                    .semantics { contentDescription = "$orbCd: $stateLabel" }
+                    .semantics { contentDescription = "$orbCd: $primaryTitle" }
             ) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val center = Offset(size.width / 2f, size.height / 2f)
-                    val baseRadius = (size.minDimension / 2f) * 0.60f * activeScale
+                    val baseR = (size.minDimension / 2f) * 0.68f * activeScale
 
-                    // 1. Ambient Reactor Bloom
+                    // Outer cosmic violet-cyan ambient aura
                     drawCircle(
                         brush = Brush.radialGradient(
                             colors = listOf(
-                                haloColor,
-                                coreColor.copy(alpha = 0.24f),
-                                palette.accentSecondary.copy(alpha = 0.08f),
+                                primaryGlow.copy(alpha = 0.34f),
+                                secondaryGlow.copy(alpha = 0.22f),
                                 Color.Transparent
                             ),
                             center = center,
-                            radius = baseRadius * 1.65f
+                            radius = baseR * 1.48f
                         ),
                         center = center,
-                        radius = baseRadius * 1.65f
+                        radius = baseR * 1.48f
                     )
 
-                    // 2. Listening Pulse Ripples
-                    if (state == OrbState.LISTENING) {
-                        val ring1Radius = baseRadius * (0.96f + listenExpand * 0.60f)
-                        val ring2Phase = (listenExpand + 0.5f) % 1f
-                        val ring2Radius = baseRadius * (0.96f + ring2Phase * 0.60f)
-
+                    // Listening / Speaking animated ripples
+                    if (state == OrbState.LISTENING || state == OrbState.SPEAKING) {
+                        val rippleR = baseR * (0.94f + listenExpand * 0.45f)
                         drawCircle(
-                            color = palette.accentSecondary.copy(alpha = (1f - listenExpand) * 0.78f),
-                            radius = ring1Radius,
-                            center = center,
-                            style = Stroke(width = 3.dp.toPx())
-                        )
-                        drawCircle(
-                            color = palette.accentPrimary.copy(alpha = (1f - ring2Phase) * 0.62f),
-                            radius = ring2Radius,
+                            color = primaryGlow.copy(alpha = (1f - listenExpand) * 0.65f),
+                            radius = rippleR,
                             center = center,
                             style = Stroke(width = 2.dp.toPx())
                         )
                     }
 
-                    // 3. Speaking Harmonic Rings
-                    if (state == OrbState.SPEAKING) {
-                        val outerWave = baseRadius * (1.08f + (speakPulse - 0.90f) * 1.15f)
-                        val innerWave = baseRadius * (0.92f + (speakPulse - 0.90f) * 0.75f)
-                        drawCircle(
-                            color = palette.accentTertiary.copy(alpha = 0.62f),
-                            radius = outerWave,
-                            center = center,
-                            style = Stroke(width = 2.5.dp.toPx())
-                        )
-                        drawCircle(
-                            color = palette.accentPrimary.copy(alpha = 0.72f),
-                            radius = innerWave,
-                            center = center,
-                            style = Stroke(width = 2.dp.toPx())
-                        )
-                    }
-
-                    // 4. Outer Beveled Titanium Housing Ring + Counter-Rotating Arcs
-                    val housingRadius = baseRadius * 1.28f
+                    // Dark translucent glass interior
                     drawCircle(
-                        color = palette.surfaceHighlight.copy(alpha = 0.85f),
-                        radius = housingRadius,
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                palette.surfaceElevated.copy(alpha = 0.96f),
+                                palette.surface.copy(alpha = 0.95f),
+                                palette.voidBg
+                            ),
+                            center = center,
+                            radius = baseR * 0.88f
+                        ),
                         center = center,
-                        style = Stroke(width = 4.dp.toPx())
+                        radius = baseR * 0.88f
                     )
+
+                    // Rotating Dual-Tone Gradient Neon Halo Ring (cyan <-> violet)
+                    rotate(degrees = if (state == OrbState.THINKING) swirlAngle * 1.5f else swirlAngle * 0.25f, pivot = center) {
+                        val ringBrush = Brush.sweepGradient(
+                            colors = listOf(
+                                primaryGlow,
+                                secondaryGlow,
+                                palette.accentSecondary,
+                                primaryGlow
+                            ),
+                            center = center
+                        )
+                        drawCircle(
+                            brush = ringBrush,
+                            radius = baseR * 0.90f,
+                            center = center,
+                            style = Stroke(width = 4.dp.toPx())
+                        )
+                        drawCircle(
+                            brush = ringBrush,
+                            radius = baseR * 0.98f,
+                            center = center,
+                            alpha = 0.38f,
+                            style = Stroke(width = 6.dp.toPx())
+                        )
+                    }
+
+                    // Crisp inner specular rim
                     drawCircle(
-                        color = palette.border,
-                        radius = housingRadius + 2.5.dp.toPx(),
+                        color = Color.White.copy(alpha = 0.32f),
+                        radius = baseR * 0.72f,
                         center = center,
                         style = Stroke(width = 1.dp.toPx())
                     )
-                    val segAngle = if (state == OrbState.THINKING) swirlAngle * 1.25f else swirlAngle * 0.22f
-                    for (seg in 0 until 4) {
-                        drawArc(
-                            color = coreColor.copy(alpha = 0.65f),
-                            startAngle = segAngle + seg * 90f,
-                            sweepAngle = 42f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - housingRadius, center.y - housingRadius),
-                            size = Size(housingRadius * 2f, housingRadius * 2f),
-                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                    }
 
-                    // 5. 48-Tick Precision Telemetry Dial
-                    val tickRotation = when (state) {
-                        OrbState.THINKING -> -swirlAngle
-                        OrbState.LISTENING -> swirlAngle * 0.38f
-                        OrbState.SPEAKING -> -swirlAngle * 0.28f
-                        OrbState.IDLE -> swirlAngle * 0.14f
-                    }
-                    val tickRingRadius = baseRadius * 1.14f
-                    val tickCount = 48
-                    for (i in 0 until tickCount) {
-                        val angleRad = ((i * (360f / tickCount)) + tickRotation) * PI / 180.0
-                        val isCardinal = i % 12 == 0
-                        val isMajor = i % 4 == 0
-                        val tickLen = when {
-                            isCardinal -> 8.dp.toPx()
-                            isMajor -> 5.5.dp.toPx()
-                            else -> 3.dp.toPx()
-                        }
-                        val innerR = tickRingRadius - tickLen
-                        val start = Offset(
-                            center.x + (innerR * cos(angleRad)).toFloat(),
-                            center.y + (innerR * sin(angleRad)).toFloat()
-                        )
-                        val end = Offset(
-                            center.x + (tickRingRadius * cos(angleRad)).toFloat(),
-                            center.y + (tickRingRadius * sin(angleRad)).toFloat()
-                        )
-                        drawLine(
-                            color = coreColor.copy(
-                                alpha = when {
-                                    isCardinal -> 0.92f
-                                    isMajor -> 0.65f
-                                    else -> 0.28f
-                                }
-                            ),
-                            start = start,
-                            end = end,
-                            strokeWidth = if (isCardinal) 2.2.dp.toPx() else if (isMajor) 1.5.dp.toPx() else 1.dp.toPx(),
-                            cap = StrokeCap.Round
-                        )
-                    }
-
-                    // 6. Thinking Orbital Data Nodes
+                    // Orbiting spark dot when thinking
                     if (state == OrbState.THINKING) {
-                        val arcRadius1 = baseRadius * 0.98f
-                        val arcRadius2 = baseRadius * 0.80f
-                        drawArc(
-                            color = palette.accentPrimary,
-                            startAngle = swirlAngle,
-                            sweepAngle = 115f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - arcRadius1, center.y - arcRadius1),
-                            size = Size(arcRadius1 * 2f, arcRadius1 * 2f),
-                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
+                        val rad = swirlAngle * PI / 180.0
+                        val dotPos = Offset(
+                            center.x + (baseR * 0.90f * cos(rad)).toFloat(),
+                            center.y + (baseR * 0.90f * sin(rad)).toFloat()
                         )
-                        drawArc(
-                            color = palette.accentSecondary.copy(alpha = 0.85f),
-                            startAngle = swirlAngle + 180f,
-                            sweepAngle = 95f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - arcRadius1, center.y - arcRadius1),
-                            size = Size(arcRadius1 * 2f, arcRadius1 * 2f),
-                            style = Stroke(width = 3.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                        drawArc(
-                            color = palette.accentTertiary,
-                            startAngle = -swirlAngle * 1.4f,
-                            sweepAngle = 140f,
-                            useCenter = false,
-                            topLeft = Offset(center.x - arcRadius2, center.y - arcRadius2),
-                            size = Size(arcRadius2 * 2f, arcRadius2 * 2f),
-                            style = Stroke(width = 2.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
-                        val nodeAngle = swirlAngle * PI / 180.0
-                        val nodePos = Offset(
-                            center.x + (arcRadius1 * cos(nodeAngle)).toFloat(),
-                            center.y + (arcRadius1 * sin(nodeAngle)).toFloat()
-                        )
-                        drawCircle(color = Color.White, radius = 4.dp.toPx(), center = nodePos)
+                        drawCircle(color = Color.White, radius = 3.5.dp.toPx(), center = dotPos)
                     }
-
-                    // 7. Arc-Reactor Dark Glass Core Reservoir
-                    drawCircle(
-                        color = palette.voidBg.copy(alpha = 0.88f),
-                        radius = baseRadius * 0.84f,
-                        center = center
-                    )
-
-                    // 8. Luminous Plasma Core
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = 0.96f),
-                                coreColor.copy(alpha = 0.90f),
-                                palette.accentSecondary.copy(alpha = 0.58f),
-                                Color.Transparent
-                            ),
-                            center = center,
-                            radius = baseRadius * 0.78f
-                        ),
-                        center = center,
-                        radius = baseRadius * 0.78f
-                    )
-
-                    // 9. Inner Rotating Reactor Triangle Reticle
-                    val triRadius = baseRadius * 0.42f
-                    val triAngleOffset = swirlAngle * 0.35f
-                    val triPath = Path()
-                    for (v in 0 until 3) {
-                        val a = ((v * 120f) + triAngleOffset - 90f) * PI / 180.0
-                        val vx = center.x + (triRadius * cos(a)).toFloat()
-                        val vy = center.y + (triRadius * sin(a)).toFloat()
-                        if (v == 0) triPath.moveTo(vx, vy) else triPath.lineTo(vx, vy)
-                    }
-                    triPath.close()
-                    drawPath(
-                        path = triPath,
-                        color = Color.White.copy(alpha = 0.45f),
-                        style = Stroke(width = 1.4.dp.toPx())
-                    )
-
-                    // 10. Crisp Specular Rim
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.75f),
-                        radius = baseRadius * 0.58f,
-                        center = center,
-                        style = Stroke(width = 1.8.dp.toPx())
-                    )
-                    drawCircle(
-                        color = coreColor.copy(alpha = 0.65f),
-                        radius = baseRadius * 0.84f,
-                        center = center,
-                        style = Stroke(width = 1.5.dp.toPx())
-                    )
                 }
-            }
-        }
 
-        // Mirrored Equalizer Waveform Strip
-        if (state == OrbState.LISTENING || state == OrbState.SPEAKING) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Canvas(
-                modifier = Modifier.size(width = 176.dp, height = 24.dp)
-            ) {
-                val bars = 23
-                val mid = bars / 2
-                val barW = 3.5.dp.toPx()
-                val gap = (size.width - bars * barW) / (bars - 1)
-                val amplitudeBoost = if (state == OrbState.LISTENING) 0.40f + smoothedRms * 0.60f else 0.82f
-                for (i in 0 until bars) {
-                    val distFromCenter = abs(i - mid).toFloat() / mid.toFloat()
-                    val envelope = 1f - distFromCenter * 0.58f
-                    val wave = abs(sin(wavePhase + i * 0.52f))
-                    val h = (size.height * (0.20f + wave * envelope * 0.80f * amplitudeBoost))
-                        .coerceIn(3.dp.toPx(), size.height)
-                    val x = i * (barW + gap)
-                    val y = (size.height - h) / 2f
-                    drawRoundRect(
-                        color = coreColor.copy(alpha = 0.35f + envelope * 0.60f),
-                        topLeft = Offset(x, y),
-                        size = Size(barW, h),
-                        cornerRadius = CornerRadius(barW / 2f, barW / 2f)
-                    )
-                }
-            }
-        } else {
-            Spacer(modifier = Modifier.height(6.dp))
-        }
-
-        // Precision Status Badge
-        Row(
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(palette.surfaceElevated.copy(alpha = 0.90f))
-                    .border(1.dp, coreColor.copy(alpha = 0.50f), RoundedCornerShape(50))
-                    .padding(horizontal = 14.dp, vertical = 5.dp)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(coreColor)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stateLabel,
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                    color = if (state == OrbState.IDLE) palette.textPrimary else coreColor
+                // Crisp Centered Icon
+                Icon(
+                    imageVector = when (state) {
+                        OrbState.IDLE -> Icons.Rounded.Mic
+                        OrbState.LISTENING -> Icons.Rounded.GraphicEq
+                        OrbState.THINKING -> Icons.Rounded.AutoAwesome
+                        OrbState.SPEAKING -> Icons.Rounded.Stop
+                    },
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(orbSize * 0.30f)
                 )
             }
         }
+
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = primaryTitle,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+            color = if (state == OrbState.IDLE) palette.textPrimary else primaryGlow
+        )
+        Text(
+            text = subHint,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary
+        )
     }
 }
