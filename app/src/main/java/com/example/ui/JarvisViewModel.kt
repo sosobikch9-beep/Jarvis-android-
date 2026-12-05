@@ -57,6 +57,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -583,9 +585,14 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             _toolStatus.value = null
 
             try {
-                val priorHistory = repository.getChatMessagesOnce()
-                val storedMemories = repository.getMemoriesOnce()
-                repository.addChatMessage(role = "user", text = text)
+                val (priorHistory, storedMemories) = coroutineScope {
+                    val h = async(Dispatchers.IO) { repository.getChatMessagesOnce() }
+                    val m = async(Dispatchers.IO) { repository.getMemoriesOnce() }
+                    h.await() to m.await()
+                }
+                viewModelScope.launch(Dispatchers.IO) {
+                    repository.addChatMessage(role = "user", text = text)
+                }
 
                 val currentSettings = settings.value
                 val result = aiService.sendTurn(
@@ -598,7 +605,6 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     onToolActivity = { status -> _toolStatus.value = status }
                 )
 
-                repository.addChatMessage(role = "jarvis", text = result.text, toolBadges = result.toolBadges)
                 _isThinking.value = false
                 _streamingReply.value = ""
                 _toolStatus.value = null
@@ -606,6 +612,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
                 continueAfterSpeech = (fromVoice && currentSettings.continuousConversation) || _isInActiveCall.value
                 voiceEngine.speak(result.text, forceSpeak = _isInActiveCall.value)
+                viewModelScope.launch(Dispatchers.IO) {
+                    repository.addChatMessage(role = "jarvis", text = result.text, toolBadges = result.toolBadges)
+                }
             } catch (e: TimeoutCancellationException) {
                 Log.e(TAG, "Gemini request timed out", e)
                 _isThinking.value = false
@@ -641,7 +650,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             _toolStatus.value = "Analyzing visual feed"
 
             try {
-                val (bitmap, persistedPath) = withContext(Dispatchers.IO) { loadAndPersistScaledBitmap(uri) }
+                val (imagePair, priorHistory, storedMemories) = coroutineScope {
+                    val imgDef = async(Dispatchers.IO) { loadAndPersistScaledBitmap(uri) }
+                    val histDef = async(Dispatchers.IO) { repository.getChatMessagesOnce() }
+                    val memDef = async(Dispatchers.IO) { repository.getMemoriesOnce() }
+                    Triple(imgDef.await(), histDef.await(), memDef.await())
+                }
+                val (bitmap, persistedPath) = imagePair
                 if (bitmap == null) {
                     _isThinking.value = false
                     _toolStatus.value = null
@@ -649,9 +664,9 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
 
-                val priorHistory = repository.getChatMessagesOnce()
-                val storedMemories = repository.getMemoriesOnce()
-                repository.addChatMessage(role = "user", text = promptText, imageUri = persistedPath)
+                viewModelScope.launch(Dispatchers.IO) {
+                    repository.addChatMessage(role = "user", text = promptText, imageUri = persistedPath)
+                }
 
                 val currentSettings = settings.value
                 val result = aiService.sendTurn(
@@ -664,13 +679,15 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     onToolActivity = { status -> _toolStatus.value = status }
                 )
 
-                repository.addChatMessage(role = "jarvis", text = result.text, toolBadges = listOf("Vision") + result.toolBadges)
                 _isThinking.value = false
                 _streamingReply.value = ""
                 _toolStatus.value = null
 
                 continueAfterSpeech = currentSettings.continuousConversation
                 voiceEngine.speak(result.text)
+                viewModelScope.launch(Dispatchers.IO) {
+                    repository.addChatMessage(role = "jarvis", text = result.text, toolBadges = listOf("Vision") + result.toolBadges)
+                }
             } catch (e: TimeoutCancellationException) {
                 _isThinking.value = false
                 _streamingReply.value = ""
@@ -750,13 +767,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun analyzeCameraFrame(bitmap: Bitmap, forceNow: Boolean = false) {
         val now = System.currentTimeMillis()
-        if (!forceNow && (_isAnalyzingFrame.value || now - lastLiveFrameMillis < 4200L)) return
+        if (!forceNow && (_isAnalyzingFrame.value || now - lastLiveFrameMillis < 2600L)) return
         if (!isNetworkAvailable()) return
         lastLiveFrameMillis = now
         _isAnalyzingFrame.value = true
         viewModelScope.launch {
             try {
-                val scaled = scaleBitmapForVision(bitmap, 768)
+                val scaled = scaleBitmapForVision(bitmap, 640)
                 val obs = aiService.analyzeLiveCameraFrame(scaled)
                 if (obs.isNotBlank()) {
                     _liveCommentary.value = obs

@@ -40,22 +40,22 @@ enum class JarvisGeminiModel(
     HYDROGEN(
         modelId = "gemini-4-hydrogen",
         displayName = "Gemini 4 Hydrogen",
-        description = "Balanced intelligence & speed (Recommended)"
+        description = "Deep intelligence & complex tasks"
     ),
     FLASH_3_8(
         modelId = "gemini-3.8-flash",
         displayName = "Gemini 3.8 Flash",
-        description = "Fast general-purpose reasoning"
+        description = "Balanced reasoning & tools"
     ),
     FLASH_LITE_3_5(
         modelId = "gemini-3.5-flash-lite",
         displayName = "Gemini 3.5 Flash-Lite",
-        description = "Ultra-low latency voice responses"
+        description = "Ultra-low latency voice & HUD (Default)"
     );
 
     companion object {
         fun fromId(id: String): JarvisGeminiModel =
-            entries.firstOrNull { it.modelId == id } ?: HYDROGEN
+            entries.firstOrNull { it.modelId == id } ?: FLASH_LITE_3_5
     }
 }
 
@@ -114,7 +114,7 @@ data class JarvisSettings(
     val speechPitch: Float = 0.94f,
     val elevenLabsApiKey: String = "",
     val elevenLabsVoiceId: String = "",
-    val model: JarvisGeminiModel = JarvisGeminiModel.HYDROGEN,
+    val model: JarvisGeminiModel = JarvisGeminiModel.FLASH_LITE_3_5,
     val themeVariant: JarvisThemeVariant = JarvisThemeVariant.STARK_BLUE,
     val mode: JarvisMode = JarvisMode.STANDARD,
     val continuousConversation: Boolean = false,
@@ -180,7 +180,7 @@ class SettingsRepository(private val context: Context) {
             speechPitch = (p[Keys.SPEECH_PITCH] ?: 0.94f).coerceIn(0.7f, 1.4f),
             elevenLabsApiKey = p[Keys.ELEVEN_KEY] ?: "",
             elevenLabsVoiceId = p[Keys.ELEVEN_VOICE] ?: "",
-            model = JarvisGeminiModel.fromId(p[Keys.MODEL_ID] ?: JarvisGeminiModel.HYDROGEN.modelId),
+            model = JarvisGeminiModel.fromId(p[Keys.MODEL_ID] ?: JarvisGeminiModel.FLASH_LITE_3_5.modelId),
             themeVariant = JarvisThemeVariant.fromId(p[Keys.THEME] ?: JarvisThemeVariant.STARK_BLUE.id),
             mode = JarvisMode.fromId(p[Keys.MODE] ?: JarvisMode.STANDARD.id),
             continuousConversation = p[Keys.CONTINUOUS] ?: false,

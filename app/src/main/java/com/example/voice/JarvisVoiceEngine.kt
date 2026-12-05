@@ -54,6 +54,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "JarvisVoiceEngine"
@@ -84,6 +85,7 @@ class JarvisVoiceEngine(
     private var mediaPlayer: MediaPlayer? = null
     private var activeAudioTrack: AudioTrack? = null
     private var activeTtsJob: Job? = null
+    private val geminiTtsCache = ConcurrentHashMap<String, com.google.firebase.ai.GenerativeModel>()
 
     private var mediaRecorder: MediaRecorder? = null
     private var currentRecordingPath: String? = null
@@ -288,21 +290,25 @@ class JarvisVoiceEngine(
     }
 
     @OptIn(PublicPreviewAPI::class)
+    private fun getCachedGeminiTtsModel(voiceName: String): com.google.firebase.ai.GenerativeModel {
+        return geminiTtsCache.getOrPut(voiceName) {
+            Firebase.ai.generativeModel(
+                modelName = "gemini-3.1-flash-tts-preview",
+                generationConfig = generationConfig {
+                    responseModalities = listOf(ResponseModality.AUDIO)
+                    speechConfig = SpeechConfig(
+                        voice = com.google.firebase.ai.type.Voice(voiceName)
+                    )
+                }
+            )
+        }
+    }
+
     private suspend fun tryGeminiTts(text: String): Boolean {
         return try {
-            withTimeout(12_000L) {
-                val ttsModel = Firebase.ai.generativeModel(
-                    modelName = "gemini-3.1-flash-tts-preview",
-                    generationConfig = generationConfig {
-                        responseModalities = listOf(ResponseModality.AUDIO)
-                        speechConfig = SpeechConfig(
-                            voice = com.google.firebase.ai.type.Voice(currentGeminiVoice.voiceName)
-                        )
-                    }
-                )
-                val response = ttsModel.generateContent(
-                    "Read aloud cleanly in a calm British butler cadence: $text"
-                )
+            withTimeout(5_000L) {
+                val ttsModel = getCachedGeminiTtsModel(currentGeminiVoice.voiceName)
+                val response = ttsModel.generateContent("Speak: $text")
                 val audioPart = response.candidates.firstOrNull()
                     ?.content?.parts
                     ?.filterIsInstance<InlineDataPart>()
@@ -380,7 +386,7 @@ class JarvisVoiceEngine(
         track.write(pcmBytes, 0, pcmBytes.size)
         track.play()
         val durationMs = (pcmBytes.size.toLong() * 1000L) / (sampleRate * 2L)
-        Thread.sleep(durationMs + 120L)
+        Thread.sleep(durationMs + 20L)
         track.release()
         if (activeAudioTrack == track) activeAudioTrack = null
     }
@@ -703,7 +709,10 @@ class JarvisVoiceEngine(
                 putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
                 putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
                 if (isWake) {
-                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 3000L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 2200L)
+                } else {
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 850L)
+                    putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 650L)
                 }
             }
             recognizer.startListening(intent)

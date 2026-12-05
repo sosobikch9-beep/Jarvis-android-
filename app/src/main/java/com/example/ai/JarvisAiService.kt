@@ -36,8 +36,12 @@ import com.google.firebase.ai.type.Tool
 import com.google.firebase.ai.type.content
 import com.google.firebase.ai.type.generationConfig
 import com.google.firebase.ai.type.thinkingConfig
+import android.util.LruCache
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeout
@@ -54,9 +58,9 @@ import java.util.Date
 import java.util.Locale
 
 private const val TAG = "JarvisAiService"
-private const val PRIMARY_TIMEOUT_MS = 25_000L
-private const val FALLBACK_TIMEOUT_MS = 35_000L
-private const val LIVE_CAM_TIMEOUT_MS = 12_000L
+private const val PRIMARY_TIMEOUT_MS = 10_000L
+private const val FALLBACK_TIMEOUT_MS = 20_000L
+private const val LIVE_CAM_TIMEOUT_MS = 8_000L
 private const val MAX_TOOL_HOPS = 5
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
@@ -404,21 +408,26 @@ class JarvisAiService(
 
     private val primaryTools = listOf(Tool.functionDeclarations(toolDeclarations))
 
+    // Cache built GenerativeModel instances to avoid re-serializing 37 tool schemas every turn.
+    private val modelCache = LruCache<String, GenerativeModel>(8)
+
     private val groundedPrimaryModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = JarvisGeminiModel.HYDROGEN.modelId,
+            modelName = JarvisGeminiModel.FLASH_LITE_3_5.modelId,
             generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+                maxOutputTokens = 768
             },
             tools = listOf(Tool.googleSearch(GoogleSearch()))
         )
     }
 
-    private val groundedFallbackModel by lazy {
+    private val groundedDeepModel by lazy {
         Firebase.ai.generativeModel(
-            modelName = JarvisGeminiModel.FLASH_LITE_3_5.modelId,
+            modelName = JarvisGeminiModel.HYDROGEN.modelId,
             generationConfig = generationConfig {
-                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+                thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.LOW }
+                maxOutputTokens = 2048
             },
             tools = listOf(Tool.googleSearch(GoogleSearch()))
         )
@@ -429,6 +438,7 @@ class JarvisAiService(
             modelName = JarvisGeminiModel.FLASH_LITE_3_5.modelId,
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig { thinkingLevel = ThinkingLevel.MINIMAL }
+                maxOutputTokens = 120
             },
             systemInstruction = content {
                 text(
@@ -447,18 +457,24 @@ class JarvisAiService(
     private fun buildModel(
         modelId: String,
         systemPrompt: String,
-        includeTools: Boolean
+        includeTools: Boolean,
+        maxTokens: Int = 768
     ): GenerativeModel {
-        return Firebase.ai.generativeModel(
+        val key = "$modelId|$includeTools|$maxTokens|${systemPrompt.hashCode()}"
+        modelCache.get(key)?.let { return it }
+        val built = Firebase.ai.generativeModel(
             modelName = modelId,
             generationConfig = generationConfig {
                 thinkingConfig = thinkingConfig {
                     thinkingLevel = thinkingLevelFor(modelId)
                 }
+                maxOutputTokens = maxTokens
             },
             systemInstruction = content { text(systemPrompt) },
             tools = if (includeTools) primaryTools else null
         )
+        modelCache.put(key, built)
+        return built
     }
 
     private fun buildSystemPrompt(
@@ -470,7 +486,7 @@ class JarvisAiService(
     ): String {
         val telemetry = DeviceTelemetryHelper.readTelemetry(context)
         val memorySection = if (memories.isEmpty()) "None stored yet."
-        else memories.take(30).joinToString("\n") { "- [${it.category}] ${it.fact}" }
+        else memories.take(15).joinToString("\n") { "- [${it.category}] ${it.fact}" }
 
         val deviceSection = if (devices.isEmpty()) "No smart home devices configured."
         else devices.joinToString(", ") { "${it.name} (${it.provider}:${it.commandType})" }
@@ -563,24 +579,33 @@ class JarvisAiService(
         memories: List<MemoryEntryEntity>,
         onStreamChunk: (String) -> Unit,
         onToolActivity: (String) -> Unit
-    ): JarvisReplyResult {
-        val devices = repository.getSmartDevicesOnce()
-        val routines = repository.getRoutinesOnce()
-        val calls = repository.getAllCallsOnce()
-        val systemPrompt = buildSystemPrompt(memories, devices, routines, calls, settings)
+    ): JarvisReplyResult = coroutineScope {
+        val devicesDeferred = async(Dispatchers.IO) { repository.getSmartDevicesOnce() }
+        val routinesDeferred = async(Dispatchers.IO) { repository.getRoutinesOnce() }
+        val callsDeferred = async(Dispatchers.IO) { repository.getAllCallsOnce() }
 
         val recentHistory: List<Content> = historyMessages
             .filter { it.role == "user" || it.role == "jarvis" }
-            .takeLast(14)
+            .takeLast(8)
             .map { msg ->
                 content(role = if (msg.role == "user") "user" else "model") {
-                    text(msg.text)
+                    text(msg.text.take(600))
                 }
             }
 
+        val devices = devicesDeferred.await()
+        val routines = routinesDeferred.await()
+        val calls = callsDeferred.await()
+        val systemPrompt = buildSystemPrompt(memories, devices, routines, calls, settings)
+
         val includeTools = imageBitmap == null
-        val primary = buildModel(settings.model.modelId, systemPrompt, includeTools)
-        val fallback = buildModel(JarvisGeminiModel.FLASH_LITE_3_5.modelId, systemPrompt, includeTools)
+        val lower = userText.lowercase()
+        val wantsDetail = lower.contains("code") || lower.contains("explain") ||
+            lower.contains("research") || lower.contains("briefing") ||
+            lower.contains("write") || lower.contains("story") || lower.contains("summary")
+        val maxTokens = if (wantsDetail) 2048 else 640
+        val primary = buildModel(settings.model.modelId, systemPrompt, includeTools, maxTokens)
+        val fallback = buildModel(JarvisGeminiModel.FLASH_LITE_3_5.modelId, systemPrompt, includeTools, maxTokens)
 
         val userContent = content("user") {
             if (imageBitmap != null) {
@@ -653,7 +678,7 @@ class JarvisAiService(
             "At your service, Sir, though I seem to have lost my train of thought. Could you repeat that?"
         }
 
-        return JarvisReplyResult(text = safeText, toolBadges = executedBadges)
+        return@coroutineScope JarvisReplyResult(text = safeText, toolBadges = executedBadges)
     }
 
     suspend fun sendDocumentTurn(
@@ -1160,7 +1185,8 @@ class JarvisAiService(
                 val topic = args["topic"]?.jsonPrimitive?.contentOrNull.orEmpty()
                 onToolActivity("Conducting deep research")
                 val res = performGroundedWebSearch(
-                    "Conduct thorough multi-source research on '$topic'. Provide key verified findings, numbers, and bulleted synthesis with sources."
+                    "Conduct thorough multi-source research on '$topic'. Provide key verified findings, numbers, and bulleted synthesis with sources.",
+                    deep = true
                 )
                 JsonObject(mapOf("topic" to JsonPrimitive(topic), "synthesis" to JsonPrimitive(res))) to "Deep Research"
             }
@@ -1221,21 +1247,28 @@ class JarvisAiService(
 
             "run_briefing" -> {
                 onToolActivity("Compiling daily briefing")
-                val w = weatherService.getWeather(null).getOrNull()
-                val tasks = repository.getTasksOnce().filter { !it.isCompleted }.take(5)
-                val calls = repository.getEnabledCallsOnce().take(3)
-                val telemetry = DeviceTelemetryHelper.readTelemetry(context)
-                val news = performGroundedWebSearch("Top 3 concise world & technology headlines today.")
-                JsonObject(
-                    mapOf(
-                        "weather" to JsonPrimitive(w?.let { "${it.locationName}: ${it.temperatureCelsius}C, ${it.condition}" } ?: "Weather unavailable"),
-                        "open_tasks_count" to JsonPrimitive(tasks.size),
-                        "top_tasks" to JsonPrimitive(tasks.joinToString("; ") { it.title }),
-                        "upcoming_calls" to JsonPrimitive(calls.joinToString("; ") { it.title }),
-                        "battery" to JsonPrimitive("${telemetry.batteryPercent}%"),
-                        "headlines" to JsonPrimitive(news)
-                    )
-                ) to "Daily Briefing"
+                coroutineScope {
+                    val weatherDef = async(Dispatchers.IO) { weatherService.getWeather(null).getOrNull() }
+                    val tasksDef = async(Dispatchers.IO) { repository.getTasksOnce().filter { !it.isCompleted }.take(5) }
+                    val callsDef = async(Dispatchers.IO) { repository.getEnabledCallsOnce().take(3) }
+                    val newsDef = async(Dispatchers.IO) { performGroundedWebSearch("Top 3 concise world & technology headlines today.") }
+
+                    val w = weatherDef.await()
+                    val tasks = tasksDef.await()
+                    val calls = callsDef.await()
+                    val news = newsDef.await()
+                    val telemetry = DeviceTelemetryHelper.readTelemetry(context)
+                    JsonObject(
+                        mapOf(
+                            "weather" to JsonPrimitive(w?.let { "${it.locationName}: ${it.temperatureCelsius}C, ${it.condition}" } ?: "Weather unavailable"),
+                            "open_tasks_count" to JsonPrimitive(tasks.size),
+                            "top_tasks" to JsonPrimitive(tasks.joinToString("; ") { it.title }),
+                            "upcoming_calls" to JsonPrimitive(calls.joinToString("; ") { it.title }),
+                            "battery" to JsonPrimitive("${telemetry.batteryPercent}%"),
+                            "headlines" to JsonPrimitive(news)
+                        )
+                    ) to "Daily Briefing"
+                }
             }
 
             "create_routine" -> {
@@ -1297,9 +1330,10 @@ class JarvisAiService(
         }
     }
 
-    private suspend fun performGroundedWebSearch(promptText: String): String {
+    private suspend fun performGroundedWebSearch(promptText: String, deep: Boolean = false): String {
         return try {
-            runWithFallback(groundedPrimaryModel, groundedFallbackModel) { model ->
+            val primary = if (deep) groundedDeepModel else groundedPrimaryModel
+            runWithFallback(primary, groundedPrimaryModel) { model ->
                 model.generateContent(promptText).text ?: "No live web summary returned."
             }
         } catch (e: CancellationException) {
