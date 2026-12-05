@@ -1,0 +1,6 @@
+{
+  "name": "JARVIS",
+  "description": "Voice-first personal AI assistant for Android with a glowing sci-fi HUD orb, Gemini function calling, vision, memory, notes, tasks, timers, and wake phrase activation.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
