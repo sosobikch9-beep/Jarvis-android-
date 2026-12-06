@@ -6,6 +6,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.pow
 
@@ -58,7 +59,7 @@ class ResearchAndUtilityService {
                         ?: return@withContext Result.failure(IllegalStateException("Coin '$coinId' not found."))
                     val price = coinObj.getDouble(cur)
                     val change = coinObj.optDouble("${cur}_24h_change", 0.0)
-                    Result.success("$normalized: $price ${cur.uppercase()} (24h: ${String.format("%.2f", change)}%)")
+                    Result.success("$normalized: $price ${cur.uppercase()} (24h: ${String.format(Locale.US, "%.2f", change)}%)")
                 }
             } catch (e: Exception) {
                 Result.failure(e)
@@ -82,7 +83,7 @@ class ResearchAndUtilityService {
                     if (!rates.has(to)) return@withContext Result.failure(IllegalStateException("Target currency $to unavailable."))
                     val rate = rates.getDouble(to)
                     val converted = amount * rate
-                    Result.success("$amount $from = ${String.format("%.2f", converted)} $to (rate: ${String.format("%.4f", rate)})")
+                    Result.success("$amount $from = ${String.format(Locale.US, "%.2f", converted)} $to (rate: ${String.format(Locale.US, "%.4f", rate)})")
                 }
             } catch (e: Exception) {
                 Result.failure(e)
@@ -94,10 +95,10 @@ class ResearchAndUtilityService {
         val t = toUnit.trim().lowercase()
         // Temperature
         if ((f in listOf("c", "celsius")) && (t in listOf("f", "fahrenheit"))) {
-            return "${String.format("%.2f", value * 9.0 / 5.0 + 32.0)} °F"
+            return "${String.format(Locale.US, "%.2f", value * 9.0 / 5.0 + 32.0)} °F"
         }
         if ((f in listOf("f", "fahrenheit")) && (t in listOf("c", "celsius"))) {
-            return "${String.format("%.2f", (value - 32.0) * 5.0 / 9.0)} °C"
+            return "${String.format(Locale.US, "%.2f", (value - 32.0) * 5.0 / 9.0)} °C"
         }
         // Length -> meters
         val toMeters = mapOf(
@@ -110,7 +111,7 @@ class ResearchAndUtilityService {
         )
         if (f in toMeters && t in toMeters) {
             val res = value * toMeters[f]!! / toMeters[t]!!
-            return "${String.format("%.4f", res)} $toUnit"
+            return "${String.format(Locale.US, "%.4f", res)} $toUnit"
         }
         // Mass -> grams
         val toGrams = mapOf(
@@ -121,7 +122,7 @@ class ResearchAndUtilityService {
         )
         if (f in toGrams && t in toGrams) {
             val res = value * toGrams[f]!! / toGrams[t]!!
-            return "${String.format("%.4f", res)} $toUnit"
+            return "${String.format(Locale.US, "%.4f", res)} $toUnit"
         }
         return "Direct conversion between $fromUnit and $toUnit is unsupported."
     }

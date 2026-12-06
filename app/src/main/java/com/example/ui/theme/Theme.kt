@@ -67,7 +67,7 @@ val Mark85Palette = JarvisHudPalette(
     border = Mark85Border,
     textPrimary = Color(0xFFFFF3E0),
     textSecondary = Color(0xFFD7B2A8),
-    textMuted = Color(0xFF946B64)
+    textMuted = Color(0xFFB08982)
 )
 
 val StealthBlackPalette = JarvisHudPalette(
@@ -82,7 +82,7 @@ val StealthBlackPalette = JarvisHudPalette(
     border = StealthBorder,
     textPrimary = Color(0xFFE6EDF3),
     textSecondary = Color(0xFF9BA6B2),
-    textMuted = Color(0xFF65707C)
+    textMuted = Color(0xFF84919E)
 )
 
 val LocalJarvisPalette = staticCompositionLocalOf { StarkBluePalette }

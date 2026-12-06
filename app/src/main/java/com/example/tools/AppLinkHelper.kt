@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Log
+import androidx.core.net.toUri
 import java.net.URLEncoder
 
 private const val TAG = "AppLinkHelper"
@@ -18,15 +19,15 @@ object AppLinkHelper {
         val intent: Intent = when {
             cleanTarget.startsWith("tel:") || cleanTarget == "phone" || cleanTarget == "call" -> {
                 val number = if (cleanTarget.startsWith("tel:")) cleanTarget else "tel:$value"
-                Intent(Intent.ACTION_DIAL, Uri.parse(number))
+                Intent(Intent.ACTION_DIAL, number.toUri())
             }
             cleanTarget.startsWith("sms:") || cleanTarget == "sms" || cleanTarget == "text" -> {
                 val recipient = cleanTarget.removePrefix("sms:").ifEmpty { value }
-                Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:${Uri.encode(recipient)}"))
+                Intent(Intent.ACTION_SENDTO, "smsto:${Uri.encode(recipient)}".toUri())
             }
             cleanTarget.startsWith("mailto:") || cleanTarget == "email" || cleanTarget == "mail" -> {
                 val address = cleanTarget.removePrefix("mailto:").ifEmpty { value }
-                Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${Uri.encode(address)}"))
+                Intent(Intent.ACTION_SENDTO, "mailto:${Uri.encode(address)}".toUri())
             }
             cleanTarget == "youtube" -> {
                 val url = if (value.isNotBlank()) {
@@ -34,7 +35,7 @@ object AppLinkHelper {
                 } else {
                     "https://www.youtube.com"
                 }
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                Intent(Intent.ACTION_VIEW, url.toUri())
             }
             cleanTarget == "spotify" -> {
                 val url = if (value.isNotBlank()) {
@@ -42,7 +43,7 @@ object AppLinkHelper {
                 } else {
                     "https://open.spotify.com"
                 }
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                Intent(Intent.ACTION_VIEW, url.toUri())
             }
             cleanTarget == "telegram" -> {
                 val url = if (value.isNotBlank()) {
@@ -50,7 +51,7 @@ object AppLinkHelper {
                 } else {
                     "https://t.me/"
                 }
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                Intent(Intent.ACTION_VIEW, url.toUri())
             }
             cleanTarget == "whatsapp" -> {
                 val url = if (value.startsWith("+") || (value.isNotBlank() && value.all { it.isDigit() || it == ' ' })) {
@@ -61,29 +62,29 @@ object AppLinkHelper {
                 } else {
                     "https://wa.me/"
                 }
-                Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                Intent(Intent.ACTION_VIEW, url.toUri())
             }
             cleanTarget == "maps" || cleanTarget == "map" || cleanTarget == "navigation" || cleanTarget == "directions" -> {
                 val uri = if (value.isNotBlank()) {
-                    Uri.parse("geo:0,0?q=${Uri.encode(value)}")
+                    "geo:0,0?q=${Uri.encode(value)}".toUri()
                 } else {
-                    Uri.parse("geo:0,0")
+                    "geo:0,0".toUri()
                 }
                 Intent(Intent.ACTION_VIEW, uri)
             }
             cleanTarget == "flight" || cleanTarget == "flights" -> {
                 val q = URLEncoder.encode("flight status $value", "UTF-8")
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$q"))
+                Intent(Intent.ACTION_VIEW, "https://www.google.com/search?q=$q".toUri())
             }
             cleanTarget == "package" || cleanTarget == "tracking" -> {
                 val q = URLEncoder.encode("track package $value", "UTF-8")
-                Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=$q"))
+                Intent(Intent.ACTION_VIEW, "https://www.google.com/search?q=$q".toUri())
             }
             cleanTarget.startsWith("http://") || cleanTarget.startsWith("https://") -> {
-                Intent(Intent.ACTION_VIEW, Uri.parse(target.trim()))
+                Intent(Intent.ACTION_VIEW, target.trim().toUri())
             }
             value.startsWith("http://") || value.startsWith("https://") -> {
-                Intent(Intent.ACTION_VIEW, Uri.parse(value))
+                Intent(Intent.ACTION_VIEW, value.toUri())
             }
             else -> {
                 val queryUrl = if (value.isNotBlank()) {
@@ -91,7 +92,7 @@ object AppLinkHelper {
                 } else {
                     "https://www.google.com/search?q=${URLEncoder.encode(target, "UTF-8")}"
                 }
-                Intent(Intent.ACTION_VIEW, Uri.parse(queryUrl))
+                Intent(Intent.ACTION_VIEW, queryUrl.toUri())
             }
         }
 

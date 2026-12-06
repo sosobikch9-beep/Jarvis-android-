@@ -436,9 +436,10 @@ fun AiToolsGridCard(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onExploreAll)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(horizontal = 8.dp, vertical = 6.dp)
             ) {
                 Text("Explore all", style = MaterialTheme.typography.labelSmall, color = palette.accentPrimary)
                 Icon(

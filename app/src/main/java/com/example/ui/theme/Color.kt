@@ -17,7 +17,7 @@ val HudTeal = Color(0xFFB366FF)
 
 val HudTextPrimary = Color(0xFFF0F5FF)
 val HudTextSecondary = Color(0xFF93A8D4)
-val HudTextMuted = Color(0xFF5A6F9B)
+val HudTextMuted = Color(0xFF7D93BE)
 
 val HudBorder = Color(0xFF213564)
 val HudBorderGlow = Color(0xFF3B82F6)

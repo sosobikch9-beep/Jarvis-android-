@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.ui.theme.JarvisThemeVariant
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.jarvisSettingsStore: DataStore<Preferences> by preferencesDataStore(name = "jarvis_settings")
@@ -165,6 +166,7 @@ class SettingsRepository(private val context: Context) {
         val OAUTH_ACCESS = stringPreferencesKey("google_access_token")
         val OAUTH_REFRESH = stringPreferencesKey("google_refresh_token")
         val OAUTH_EXPIRY = longPreferencesKey("google_token_expiry")
+        val OAUTH_CODE_VERIFIER = stringPreferencesKey("google_oauth_code_verifier")
         val PIN_HASH = stringPreferencesKey("pin_hash")
         val BIOMETRIC = booleanPreferencesKey("biometric_enabled")
         val VOICE_CONFIRM = booleanPreferencesKey("voice_confirm_sensitive")
@@ -252,7 +254,16 @@ class SettingsRepository(private val context: Context) {
         it.remove(Keys.OAUTH_ACCESS)
         it.remove(Keys.OAUTH_REFRESH)
         it.remove(Keys.OAUTH_EXPIRY)
+        it.remove(Keys.OAUTH_CODE_VERIFIER)
     }
+
+    suspend fun setOAuthCodeVerifier(verifier: String?) = edit {
+        if (verifier.isNullOrBlank()) it.remove(Keys.OAUTH_CODE_VERIFIER)
+        else it[Keys.OAUTH_CODE_VERIFIER] = verifier
+    }
+
+    suspend fun getOAuthCodeVerifier(): String? =
+        context.jarvisSettingsStore.data.first()[Keys.OAUTH_CODE_VERIFIER]?.takeIf { it.isNotBlank() }
 
     suspend fun setPinHash(hash: String) = edit { it[Keys.PIN_HASH] = hash }
     suspend fun setBiometricEnabled(enabled: Boolean) = edit { it[Keys.BIOMETRIC] = enabled }

@@ -48,10 +48,30 @@ object JarvisNotificationHelper {
 
     fun notifyIncomingCall(context: Context, callId: Long, title: String, message: String) {
         ensureChannel(context)
-        postNotification(context, (10_000 + callId).toInt(), "Incoming Call: $title", message, isCall = true)
+        postNotification(
+            context = context,
+            notifId = (10_000 + callId).toInt(),
+            title = "Incoming Call: $title",
+            message = message,
+            isCall = true,
+            callId = callId
+        )
     }
 
-    private fun postNotification(context: Context, notifId: Int, title: String, message: String, isCall: Boolean) {
+    fun cancelIncomingCallNotification(context: Context, callId: Long) {
+        runCatching {
+            NotificationManagerCompat.from(context).cancel((10_000 + callId).toInt())
+        }
+    }
+
+    private fun postNotification(
+        context: Context,
+        notifId: Int,
+        title: String,
+        message: String,
+        isCall: Boolean,
+        callId: Long = -1L
+    ) {
         val canNotify = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(
                 context,
@@ -64,6 +84,9 @@ object JarvisNotificationHelper {
 
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            if (isCall && callId > 0L) {
+                putExtra("jarvis_call_id", callId)
+            }
         }
         val pendingIntent = PendingIntent.getActivity(
             context,

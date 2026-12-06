@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -63,7 +65,9 @@ import com.example.ui.JarvisViewModel
 import com.example.ui.theme.HudAmber
 import com.example.ui.theme.HudRed
 import com.example.ui.theme.LocalJarvisPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MemoryScreen(
@@ -84,7 +88,9 @@ fun MemoryScreen(
         if (uri != null) {
             scope.launch {
                 val json = viewModel.exportBackupJson()
-                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                }
             }
         }
     }
@@ -127,13 +133,13 @@ fun MemoryScreen(
                     Row {
                         IconButton(
                             onClick = { importLauncher.launch(arrayOf("application/json")) },
-                            modifier = Modifier.testTag("memory_import_button")
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("memory_import_button")
                         ) {
                             Icon(Icons.Rounded.Upload, contentDescription = "Import JSON", tint = palette.accentPrimary)
                         }
                         IconButton(
                             onClick = { exportLauncher.launch("jarvis_memory_backup.json") },
-                            modifier = Modifier.testTag("memory_export_button")
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("memory_export_button")
                         ) {
                             Icon(Icons.Rounded.Download, contentDescription = "Export JSON", tint = palette.accentPrimary)
                         }
@@ -148,7 +154,7 @@ fun MemoryScreen(
                                     context.startActivity(Intent.createChooser(shareIntent, "Share JARVIS Memory JSON"))
                                 }
                             },
-                            modifier = Modifier.testTag("memory_share_button")
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("memory_share_button")
                         ) {
                             Icon(Icons.Rounded.Share, contentDescription = "Share JSON", tint = palette.accentPrimary)
                         }
@@ -300,7 +306,10 @@ private fun MemoryEditorDialog(
         containerColor = palette.surfaceElevated,
         title = { Text(dialogTitle, color = palette.accentPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = fact,
                     onValueChange = { fact = it },

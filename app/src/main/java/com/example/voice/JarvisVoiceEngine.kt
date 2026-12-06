@@ -35,17 +35,21 @@ import com.google.firebase.ai.type.PublicPreviewAPI
 import com.google.firebase.ai.type.ResponseModality
 import com.google.firebase.ai.type.SpeechConfig
 import com.google.firebase.ai.type.generationConfig
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlin.coroutines.resume
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -105,6 +109,8 @@ class JarvisVoiceEngine(
     private var isActiveListening = false
     private var isWakeListening = false
     private var wakeModeWanted = false
+    @Volatile
+    private var isReleased = false
 
     private val _isSpeaking = MutableStateFlow(false)
     val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
@@ -320,6 +326,8 @@ class JarvisVoiceEngine(
                 playPcm24kAudio(audioPart.inlineData)
                 true
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Gemini TTS unavailable, falling back to system TTS: ${e.message}")
             false
@@ -348,16 +356,18 @@ class JarvisVoiceEngine(
                 val bytes = resp.body?.bytes() ?: return@withContext false
                 val tempFile = File(context.cacheDir, "jarvis_el_tts.mp3")
                 FileOutputStream(tempFile).use { it.write(bytes) }
-                playMp3Blocking(tempFile.absolutePath)
+                playMp3Suspending(tempFile.absolutePath)
                 true
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "ElevenLabs TTS failed, falling back: ${e.message}")
             false
         }
     }
 
-    private fun playPcm24kAudio(pcmBytes: ByteArray) {
+    private suspend fun playPcm24kAudio(pcmBytes: ByteArray) {
         if (pcmBytes.isEmpty()) return
         val sampleRate = 24_000
         val minBuf = AudioTrack.getMinBufferSize(
@@ -384,39 +394,81 @@ class JarvisVoiceEngine(
             .setTransferMode(AudioTrack.MODE_STATIC)
             .build()
 
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            track.release()
+            return
+        }
+
         activeAudioTrack = track
-        track.write(pcmBytes, 0, pcmBytes.size)
-        track.play()
-        val durationMs = (pcmBytes.size.toLong() * 1000L) / (sampleRate * 2L)
-        Thread.sleep(durationMs + 20L)
-        track.release()
-        if (activeAudioTrack == track) activeAudioTrack = null
+        try {
+            track.write(pcmBytes, 0, pcmBytes.size)
+            track.play()
+            val durationMs = (pcmBytes.size.toLong() * 1000L) / (sampleRate * 2L)
+            delay(durationMs + 20L)
+        } finally {
+            if (activeAudioTrack == track) activeAudioTrack = null
+            try {
+                track.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                track.release()
+            } catch (_: Exception) {
+            }
+        }
     }
 
-    private fun playMp3Blocking(path: String) {
-        val lock = Object()
-        val mp = MediaPlayer().apply {
-            setDataSource(path)
-            setOnCompletionListener {
-                synchronized(lock) { lock.notifyAll() }
+    private suspend fun playMp3Suspending(path: String) {
+        withTimeout(45_000L) {
+            suspendCancellableCoroutine { cont ->
+                val mp = MediaPlayer()
+                mediaPlayer = mp
+                cont.invokeOnCancellation {
+                    if (mediaPlayer == mp) mediaPlayer = null
+                    try {
+                        mp.stop()
+                    } catch (_: Exception) {
+                    }
+                    try {
+                        mp.release()
+                    } catch (_: Exception) {
+                    }
+                }
+                try {
+                    mp.setDataSource(path)
+                    mp.setOnCompletionListener {
+                        if (mediaPlayer == mp) mediaPlayer = null
+                        try {
+                            mp.release()
+                        } catch (_: Exception) {
+                        }
+                        if (cont.isActive) cont.resume(Unit)
+                    }
+                    mp.setOnErrorListener { _, _, _ ->
+                        if (mediaPlayer == mp) mediaPlayer = null
+                        try {
+                            mp.release()
+                        } catch (_: Exception) {
+                        }
+                        if (cont.isActive) cont.resume(Unit)
+                        true
+                    }
+                    mp.prepare()
+                    mp.start()
+                } catch (_: Exception) {
+                    if (mediaPlayer == mp) mediaPlayer = null
+                    try {
+                        mp.release()
+                    } catch (_: Exception) {
+                    }
+                    if (cont.isActive) cont.resume(Unit)
+                }
             }
-            setOnErrorListener { _, _, _ ->
-                synchronized(lock) { lock.notifyAll() }
-                true
-            }
-            prepare()
-            start()
         }
-        mediaPlayer = mp
-        synchronized(lock) {
-            lock.wait(45_000L)
-        }
-        mp.release()
-        if (mediaPlayer == mp) mediaPlayer = null
     }
 
     private fun speakWithSystemTts(clean: String) {
-        if (!ttsReady) {
+        if (!ttsReady || isReleased) {
             _isSpeaking.value = false
             onSpeechCompleted()
             return
@@ -425,7 +477,11 @@ class JarvisVoiceEngine(
         applyTtsSettings(overrideLocale = detectedLocale)
         val id = UUID.randomUUID().toString()
         _isSpeaking.value = true
-        tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, id)
+        val status = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, id) ?: TextToSpeech.ERROR
+        if (status == TextToSpeech.ERROR) {
+            _isSpeaking.value = false
+            onSpeechCompleted()
+        }
     }
 
     private fun detectTextLocale(text: String): Locale {
@@ -488,16 +544,26 @@ class JarvisVoiceEngine(
         }
     }
 
+    fun resetAudioMode() {
+        _isSpeakerOn.value = true
+        try {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            am?.mode = AudioManager.MODE_NORMAL
+        } catch (_: Exception) {
+        }
+    }
+
     fun startMeetingRecording(title: String): String? {
         if (!hasRecordPermission()) {
             onVoiceError("Apologies, Sir. Microphone permission is required to record a meeting.")
             return null
         }
         stopMeetingRecording()
+        var recorder: MediaRecorder? = null
         return try {
             val dir = File(context.filesDir, "meetings").apply { mkdirs() }
             val file = File(dir, "meeting_${System.currentTimeMillis()}.m4a")
-            val recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            recorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 MediaRecorder(context)
             } else {
                 @Suppress("DEPRECATION")
@@ -518,6 +584,13 @@ class JarvisVoiceEngine(
             _isRecordingMeeting.value = true
             file.absolutePath
         } catch (e: Exception) {
+            try {
+                recorder?.release()
+            } catch (_: Exception) {
+            }
+            mediaRecorder = null
+            currentRecordingPath = null
+            _isRecordingMeeting.value = false
             Log.e(TAG, "Failed to start meeting recording", e)
             onVoiceError("Could not start audio recorder, Sir: ${e.localizedMessage}")
             null
@@ -528,15 +601,22 @@ class JarvisVoiceEngine(
         if (!_isRecordingMeeting.value) return null
         val path = currentRecordingPath
         val durationSec = ((System.currentTimeMillis() - recordingStartMillis) / 1000L).toInt().coerceAtLeast(1)
-        try {
-            mediaRecorder?.stop()
-            mediaRecorder?.release()
-        } catch (_: Exception) {
-        }
+        val recorder = mediaRecorder
         mediaRecorder = null
         currentRecordingPath = null
         _isRecordingMeeting.value = false
-        return if (!path.isNullOrBlank()) path to durationSec else null
+        var stoppedCleanly = false
+        try {
+            recorder?.stop()
+            stoppedCleanly = true
+        } catch (_: Exception) {
+        } finally {
+            try {
+                recorder?.release()
+            } catch (_: Exception) {
+            }
+        }
+        return if (stoppedCleanly && !path.isNullOrBlank()) path to durationSec else null
     }
 
     fun startActiveListening() {
@@ -617,6 +697,7 @@ class JarvisVoiceEngine(
     }
 
     private fun launchRecognizer(isWake: Boolean) {
+        if (isReleased) return
         try {
             speechRecognizer?.destroy()
             val recognizer = SpeechRecognizer.createSpeechRecognizer(context)
@@ -626,16 +707,19 @@ class JarvisVoiceEngine(
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {
+                    if (isReleased || speechRecognizer != recognizer) return
                     val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
                     _rmsLevel.value = normalized
                 }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {
+                    if (isReleased || speechRecognizer != recognizer) return
                     _rmsLevel.value = 0f
                 }
 
                 override fun onError(error: Int) {
+                    if (isReleased || speechRecognizer != recognizer) return
                     _rmsLevel.value = 0f
                     if (isWake) {
                         isWakeListening = false
@@ -666,6 +750,7 @@ class JarvisVoiceEngine(
                 }
 
                 override fun onResults(results: Bundle?) {
+                    if (isReleased || speechRecognizer != recognizer) return
                     _rmsLevel.value = 0f
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                     val best = matches.firstOrNull().orEmpty().trim()
@@ -690,6 +775,7 @@ class JarvisVoiceEngine(
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
+                    if (isReleased || speechRecognizer != recognizer) return
                     val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
                     val partial = matches.firstOrNull().orEmpty().trim()
                     if (isWake) {
@@ -773,10 +859,12 @@ class JarvisVoiceEngine(
     }
 
     fun release() {
+        isReleased = true
         mainHandler.removeCallbacksAndMessages(null)
         stopListeningInternal()
         stopAudioPlaybackOnly()
         stopMeetingRecording()
+        resetAudioMode()
         engineScope.cancel()
         tts?.stop()
         tts?.shutdown()

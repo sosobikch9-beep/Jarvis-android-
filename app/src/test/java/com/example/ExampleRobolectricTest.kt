@@ -17,6 +17,7 @@ import com.example.ui.theme.JarvisTheme
 import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -92,5 +93,40 @@ class ExampleRobolectricTest {
         val app = ensureFirebaseInitialized(context)
         assertNotNull("Expected FirebaseApp to initialize from google-services.json", app)
         assertTrue(FirebaseApp.getApps(context).isNotEmpty())
+    }
+
+    @Test
+    fun `repository exports and re-imports full backup without duplicates`() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, JarvisDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        val repo = JarvisRepository(db.jarvisDao(), SettingsRepository(context))
+
+        repo.addMemory("Sir prefers tea at 5pm", "Routine")
+        repo.addNote("Mission Log", "Orb calibration complete")
+        repo.addTask("Test backup roundtrip", "High")
+        repo.addHabit("Hydrate")
+        repo.addExpense(14.5, "USD", "Coffee", "Espresso")
+        repo.addShoppingItem("AA Batteries", "2")
+        repo.addGoal("Zero Inbox", 14)
+        repo.addJournalEntry("Diagnostics smooth today.")
+
+        val json = repo.exportMemoriesJson()
+        assertTrue(json.contains("Mission Log"))
+        assertTrue(json.contains("Espresso"))
+        assertFalse(json.contains("apiKey", ignoreCase = true))
+
+        repo.clearAllData()
+        assertTrue(repo.getNotesOnce().isEmpty())
+
+        val firstImportCount = repo.importMemoriesJson(json)
+        assertEquals(8, firstImportCount)
+        assertEquals(1, repo.getNotesOnce().size)
+        assertEquals(1, repo.getHabitsOnce().size)
+
+        val secondImportCount = repo.importMemoriesJson(json)
+        assertEquals(0, secondImportCount)
+        db.close()
     }
 }

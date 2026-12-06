@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
@@ -124,15 +126,15 @@ fun SmartHomeHubTab(viewModel: JarvisViewModel) {
                             Button(
                                 onClick = { viewModel.triggerSmartDevice(dev, "trigger") },
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                                modifier = Modifier.height(40.dp)
+                                modifier = Modifier.height(48.dp)
                             ) { Text("Trigger") }
                         } else {
                             Button(
                                 onClick = { viewModel.triggerSmartDevice(dev, "on") },
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                                modifier = Modifier.height(40.dp)
+                                modifier = Modifier.height(48.dp)
                             ) { Text("On") }
-                            OutlinedButton(onClick = { viewModel.triggerSmartDevice(dev, "off") }, modifier = Modifier.height(40.dp)) {
+                            OutlinedButton(onClick = { viewModel.triggerSmartDevice(dev, "off") }, modifier = Modifier.height(48.dp)) {
                                 Text("Off", color = palette.accentPrimary)
                             }
                         }
@@ -206,7 +208,10 @@ private fun AddDeviceDialog(onDismiss: () -> Unit, onSave: (String, String, Stri
         containerColor = palette.surfaceElevated,
         title = { Text("Add Device or Webhook", color = palette.accentPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it }, label = { Text("Command Name (e.g. Movie Mode)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -266,7 +271,10 @@ private fun AddRoutineDialog(onDismiss: () -> Unit, onSave: (String, String, Str
         containerColor = palette.surfaceElevated,
         title = { Text("Create Voice Routine", color = palette.accentPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 OutlinedTextField(
                     value = name, onValueChange = { name = it }, label = { Text("Routine Name (e.g. Goodnight)") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),

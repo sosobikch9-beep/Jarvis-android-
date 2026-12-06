@@ -1,5 +1,6 @@
 package com.example.tools
 
+import android.annotation.SuppressLint
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
@@ -50,6 +51,7 @@ object JarvisAlertScheduler {
         cancelInternal(context, requestCodeForTimer(timerId), KIND_TIMER, timerId)
     }
 
+    @SuppressLint("MissingPermission")
     private fun scheduleInternal(
         context: Context,
         requestCode: Int,

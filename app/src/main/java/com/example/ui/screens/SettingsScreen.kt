@@ -45,6 +45,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -75,7 +76,9 @@ import com.example.ui.theme.HudGreen
 import com.example.ui.theme.HudRed
 import com.example.ui.theme.JarvisThemeVariant
 import com.example.ui.theme.LocalJarvisPalette
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -112,7 +115,9 @@ fun SettingsScreen(
         if (uri != null) {
             scope.launch {
                 val json = viewModel.exportBackupJson()
-                context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                withContext(Dispatchers.IO) {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(json.toByteArray(Charsets.UTF_8)) }
+                }
             }
         }
     }
@@ -251,7 +256,8 @@ fun SettingsScreen(
                     Spacer(modifier = Modifier.height(6.dp))
                     Button(
                         onClick = { viewModel.setElevenLabsConfig(elevenKey, elevenVoice) },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg)
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
+                        modifier = Modifier.height(48.dp)
                     ) { Text("Save ElevenLabs Voice") }
                 }
 
@@ -307,7 +313,8 @@ fun SettingsScreen(
                             else -> "Systems nominal, Sir. All protocols are standing by."
                         }
                         viewModel.voiceEngine.speak(sample, forceSpeak = true)
-                    }
+                    },
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) { Text("Test Voice Output", color = palette.accentPrimary) }
             }
 
@@ -331,7 +338,11 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(value = haToken, onValueChange = { haToken = it }, label = { Text("Home Assistant Long-Lived Token") }, singleLine = true, visualTransformation = PasswordVisualTransformation(), modifier = Modifier.fillMaxWidth(), colors = fieldColors(palette))
                 Spacer(modifier = Modifier.height(6.dp))
-                Button(onClick = { viewModel.setHomeAssistantConfig(haUrl, haToken) }, colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg)) {
+                Button(
+                    onClick = { viewModel.setHomeAssistantConfig(haUrl, haToken) },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
+                    modifier = Modifier.height(48.dp)
+                ) {
                     Text("Save Home Assistant")
                 }
 
@@ -340,14 +351,22 @@ fun SettingsScreen(
                 Spacer(modifier = Modifier.height(6.dp))
                 OutlinedTextField(value = hueUser, onValueChange = { hueUser = it }, label = { Text("Philips Hue API Username") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors(palette))
                 Spacer(modifier = Modifier.height(6.dp))
-                Button(onClick = { viewModel.setHueConfig(hueIp, hueUser) }, colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg)) {
+                Button(
+                    onClick = { viewModel.setHueConfig(hueIp, hueUser) },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
+                    modifier = Modifier.height(48.dp)
+                ) {
                     Text("Save Philips Hue")
                 }
 
                 Spacer(modifier = Modifier.height(10.dp))
                 OutlinedTextField(value = oauthClientId, onValueChange = { oauthClientId = it }, label = { Text("Google OAuth Client ID (Android/Installed)") }, singleLine = true, modifier = Modifier.fillMaxWidth(), colors = fieldColors(palette))
                 Spacer(modifier = Modifier.height(6.dp))
-                Button(onClick = { viewModel.setOAuthClientId(oauthClientId) }, colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg)) {
+                Button(
+                    onClick = { viewModel.setOAuthClientId(oauthClientId) },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
+                    modifier = Modifier.height(48.dp)
+                ) {
                     Text("Save OAuth Client ID")
                 }
             }
@@ -368,8 +387,8 @@ fun SettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     OutlinedTextField(
                         value = newPin,
-                        onValueChange = { if (it.length <= 8) newPin = it },
-                        label = { Text(if (settings.pinHash.isBlank()) "Set Launch PIN" else "Change PIN (configured)") },
+                        onValueChange = { if (it.length <= 8 && it.all { ch -> ch.isDigit() }) newPin = it },
+                        label = { Text(if (settings.pinHash.isBlank()) "Set Launch PIN (4–8 digits)" else "New PIN (PIN active)") },
                         singleLine = true,
                         visualTransformation = PasswordVisualTransformation(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
@@ -378,9 +397,21 @@ fun SettingsScreen(
                     )
                     Button(
                         onClick = { viewModel.savePin(newPin); newPin = "" },
+                        enabled = newPin.length >= 4,
                         colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
                         modifier = Modifier.height(48.dp)
-                    ) { Text(if (newPin.isBlank()) "Clear" else "Set") }
+                    ) { Text("Set") }
+                }
+                if (newPin.isNotEmpty() && newPin.length < 4) {
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text("Enter at least 4 digits to configure PIN.", style = MaterialTheme.typography.labelSmall, color = HudRed)
+                }
+                if (settings.pinHash.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = { viewModel.savePin(""); newPin = "" },
+                        modifier = Modifier.height(48.dp)
+                    ) { Text("Remove Existing PIN", color = HudRed) }
                 }
             }
 
@@ -401,7 +432,7 @@ fun SettingsScreen(
                             arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA, Manifest.permission.ACCESS_COARSE_LOCATION)
                         )
                     },
-                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
                 ) { Text("Request Mic, Camera & Location", color = palette.accentPrimary) }
 
                 Spacer(modifier = Modifier.height(10.dp))

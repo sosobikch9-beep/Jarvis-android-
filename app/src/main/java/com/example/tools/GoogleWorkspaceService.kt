@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.util.Base64
+import androidx.core.net.toUri
 import com.example.data.prefs.JarvisSettings
 import com.example.data.repository.JarvisRepository
 import kotlinx.coroutines.Dispatchers
@@ -46,9 +47,10 @@ class GoogleWorkspaceService(
         .build()
 
     private val jsonMedia = "application/json; charset=utf-8".toMediaType()
+    @Volatile
     private var pendingCodeVerifier: String? = null
 
-    fun launchOAuthConsent(clientId: String): Boolean {
+    suspend fun launchOAuthConsent(clientId: String): Boolean {
         val cleanId = clientId.trim()
         if (cleanId.isBlank()) return false
 
@@ -56,6 +58,7 @@ class GoogleWorkspaceService(
         SecureRandom().nextBytes(bytes)
         val verifier = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
         pendingCodeVerifier = verifier
+        repository.settingsRepo.setOAuthCodeVerifier(verifier)
 
         val challengeBytes = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
         val challenge = Base64.encodeToString(challengeBytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
@@ -67,7 +70,7 @@ class GoogleWorkspaceService(
             "https://www.googleapis.com/auth/calendar.events"
         ).joinToString(" ")
 
-        val authUri = Uri.parse("https://accounts.google.com/o/oauth2/v2/auth").buildUpon()
+        val authUri = "https://accounts.google.com/o/oauth2/v2/auth".toUri().buildUpon()
             .appendQueryParameter("client_id", cleanId)
             .appendQueryParameter("redirect_uri", REDIRECT_URI)
             .appendQueryParameter("response_type", "code")
@@ -78,8 +81,10 @@ class GoogleWorkspaceService(
             .appendQueryParameter("prompt", "consent")
             .build()
 
-        val intent = Intent(Intent.ACTION_VIEW, authUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        context.startActivity(intent)
+        withContext(Dispatchers.Main) {
+            val intent = Intent(Intent.ACTION_VIEW, authUri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }
         return true
     }
 
@@ -87,11 +92,13 @@ class GoogleWorkspaceService(
         try {
             val err = uri.getQueryParameter("error")
             if (!err.isNullOrBlank()) {
+                repository.settingsRepo.setOAuthCodeVerifier(null)
+                pendingCodeVerifier = null
                 return@withContext Result.failure(IllegalStateException("OAuth declined: $err"))
             }
             val code = uri.getQueryParameter("code")
                 ?: return@withContext Result.failure(IllegalStateException("Missing OAuth authorization code."))
-            val verifier = pendingCodeVerifier
+            val verifier = pendingCodeVerifier ?: repository.settingsRepo.getOAuthCodeVerifier()
                 ?: return@withContext Result.failure(IllegalStateException("PKCE verifier expired. Please restart OAuth."))
 
             val body = FormBody.Builder()
@@ -114,6 +121,7 @@ class GoogleWorkspaceService(
                 val expiresIn = json.optLong("expires_in", 3600L)
                 repository.setOAuthTokens(access, refresh, System.currentTimeMillis() + expiresIn * 1000L)
                 pendingCodeVerifier = null
+                repository.settingsRepo.setOAuthCodeVerifier(null)
                 Result.success("Google Workspace OAuth connected, Sir.")
             }
         } catch (e: Exception) {
@@ -127,7 +135,7 @@ class GoogleWorkspaceService(
             return settings.googleAccessToken
         }
         if (settings.googleRefreshToken.isBlank() || settings.googleOAuthClientId.isBlank()) {
-            return settings.googleAccessToken
+            return if (System.currentTimeMillis() < settings.googleTokenExpiryMillis) settings.googleAccessToken else null
         }
         return withContext(Dispatchers.IO) {
             try {
@@ -138,7 +146,15 @@ class GoogleWorkspaceService(
                     .build()
                 val req = Request.Builder().url("https://oauth2.googleapis.com/token").post(body).build()
                 client.newCall(req).execute().use { resp ->
-                    if (!resp.isSuccessful) return@withContext settings.googleAccessToken
+                    if (!resp.isSuccessful) {
+                        if (resp.code == 400 || resp.code == 401) {
+                            repository.clearOAuthTokens()
+                            return@withContext null
+                        }
+                        return@withContext if (System.currentTimeMillis() < settings.googleTokenExpiryMillis) {
+                            settings.googleAccessToken
+                        } else null
+                    }
                     val json = JSONObject(resp.body?.string().orEmpty())
                     val newAccess = json.getString("access_token")
                     val expiresIn = json.optLong("expires_in", 3600L)
@@ -146,7 +162,7 @@ class GoogleWorkspaceService(
                     newAccess
                 }
             } catch (_: Exception) {
-                settings.googleAccessToken
+                if (System.currentTimeMillis() < settings.googleTokenExpiryMillis) settings.googleAccessToken else null
             }
         }
     }
@@ -283,15 +299,17 @@ class GoogleWorkspaceService(
             val token = getValidToken(settings)
                 ?: return@withContext Result.failure(IllegalStateException("Google OAuth is not connected."))
             val tz = TimeZone.getDefault().id
+            val normalizedStart = normalizeIsoDateTime(startIso)
+            val normalizedEnd = normalizeIsoDateTime(endIso)
             val payload = JSONObject().apply {
                 put("summary", summary)
                 if (description.isNotBlank()) put("description", description)
                 put("start", JSONObject().apply {
-                    put("dateTime", startIso)
+                    put("dateTime", normalizedStart)
                     put("timeZone", tz)
                 })
                 put("end", JSONObject().apply {
-                    put("dateTime", endIso)
+                    put("dateTime", normalizedEnd)
                     put("timeZone", tz)
                 })
             }
@@ -307,6 +325,20 @@ class GoogleWorkspaceService(
         } catch (e: Exception) {
             Result.failure(e)
         }
+    }
+
+    private fun normalizeIsoDateTime(raw: String): String {
+        val trimmed = raw.trim()
+        val base = if (Regex("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}$").matches(trimmed)) {
+            "$trimmed:00"
+        } else trimmed
+        val hasOffset = base.endsWith("Z", ignoreCase = true) || Regex(".*[+-]\\d{2}:\\d{2}$").matches(base)
+        if (hasOffset || !base.contains("T")) return base
+        val offsetMs = TimeZone.getDefault().getOffset(System.currentTimeMillis())
+        val sign = if (offsetMs >= 0) "+" else "-"
+        val absMinutes = kotlin.math.abs(offsetMs) / 60_000
+        val offsetStr = String.format(Locale.US, "%s%02d:%02d", sign, absMinutes / 60, absMinutes % 60)
+        return "$base$offsetStr"
     }
 
     companion object {

@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import android.view.ViewGroup
+import androidx.activity.compose.BackHandler
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -21,13 +22,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
@@ -88,6 +93,7 @@ fun BootSequenceOverlay(
     greeting: String,
     onDismiss: () -> Unit
 ) {
+    BackHandler(onBack = onDismiss)
     val palette = LocalJarvisPalette.current
     val pulse by rememberInfiniteTransition(label = "boot").animateFloat(
         initialValue = 0.9f,
@@ -99,10 +105,17 @@ fun BootSequenceOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.voidBg.copy(alpha = 0.96f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .widthIn(max = 460.dp)
+                .verticalScroll(rememberScrollState())
+        ) {
             Box(
                 modifier = Modifier
                     .size(96.dp)
@@ -115,9 +128,9 @@ fun BootSequenceOverlay(
                 Text("J", style = MaterialTheme.typography.displayMedium, color = palette.accentPrimary)
             }
             Spacer(modifier = Modifier.height(20.dp))
-            Text("J.A.R.V.I.S OS // INITIALIZING", style = MaterialTheme.typography.titleLarge, color = palette.accentPrimary)
+            Text("J.A.R.V.I.S OS // INITIALIZING", style = MaterialTheme.typography.titleLarge, color = palette.accentPrimary, textAlign = TextAlign.Center)
             Spacer(modifier = Modifier.height(8.dp))
-            Text("NEURAL LINK • TELEMETRY • VOICE MATRIX", style = MaterialTheme.typography.labelMedium, color = palette.textMuted)
+            Text("NEURAL LINK • TELEMETRY • VOICE MATRIX", style = MaterialTheme.typography.labelMedium, color = palette.textMuted, textAlign = TextAlign.Center)
             Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = greeting,
@@ -146,11 +159,13 @@ fun SecurityLockOverlay(
     val activity = context as? FragmentActivity
     var pinInput by remember { mutableStateOf("") }
     var bioError by remember { mutableStateOf<String?>(null) }
+    val bioNegativeLabel = if (hasPin) "Use PIN" else "Cancel"
 
     LaunchedEffect(biometricEnabled) {
         if (biometricEnabled && activity != null && SecurityHelper.canUseBiometric(activity)) {
             SecurityHelper.authenticateBiometric(
                 activity = activity,
+                negativeButtonText = bioNegativeLabel,
                 onSuccess = onBiometricSuccess,
                 onError = { bioError = it }
             )
@@ -161,13 +176,17 @@ fun SecurityLockOverlay(
         modifier = Modifier
             .fillMaxSize()
             .background(palette.voidBg.copy(alpha = 0.98f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(24.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
+                .widthIn(max = 460.dp)
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
                 .clip(MaterialTheme.shapes.large)
                 .background(palette.surface)
                 .border(1.dp, palette.border, MaterialTheme.shapes.large)
@@ -217,6 +236,7 @@ fun SecurityLockOverlay(
                     onClick = {
                         SecurityHelper.authenticateBiometric(
                             activity = activity,
+                            negativeButtonText = bioNegativeLabel,
                             onSuccess = onBiometricSuccess,
                             onError = { bioError = it }
                         )
@@ -248,6 +268,7 @@ fun IncomingCallOverlay(
     onDecline: () -> Unit,
     onSnooze: () -> Unit
 ) {
+    BackHandler(onBack = onDecline)
     val palette = LocalJarvisPalette.current
     val pulse by rememberInfiniteTransition(label = "ring").animateFloat(
         initialValue = 0.92f,
@@ -260,10 +281,13 @@ fun IncomingCallOverlay(
             .fillMaxSize()
             .background(palette.voidBg.copy(alpha = 0.97f))
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(24.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -366,6 +390,7 @@ fun ActiveCallOverlay(
     onOrbTap: () -> Unit,
     onHangUp: () -> Unit
 ) {
+    BackHandler(onBack = onHangUp)
     val palette = LocalJarvisPalette.current
     val mins = durationSeconds / 60
     val secs = durationSeconds % 60
@@ -376,10 +401,13 @@ fun ActiveCallOverlay(
             .fillMaxSize()
             .background(palette.voidBg.copy(alpha = 0.98f))
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(24.dp)
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -475,10 +503,11 @@ fun LiveCameraOverlay(
     onAnalyzeBitmap: (android.graphics.Bitmap, Boolean) -> Unit,
     onClose: () -> Unit
 ) {
+    BackHandler(onBack = onClose)
     val palette = LocalJarvisPalette.current
-    val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+    var cameraProvider by remember { mutableStateOf<ProcessCameraProvider?>(null) }
 
     LaunchedEffect(previewViewRef) {
         while (true) {
@@ -492,10 +521,7 @@ fun LiveCameraOverlay(
 
     DisposableEffect(Unit) {
         onDispose {
-            try {
-                ProcessCameraProvider.getInstance(context).get().unbindAll()
-            } catch (_: Exception) {
-            }
+            runCatching { cameraProvider?.unbindAll() }
         }
     }
 
@@ -518,6 +544,7 @@ fun LiveCameraOverlay(
                     future.addListener({
                         try {
                             val provider = future.get()
+                            cameraProvider = provider
                             val preview = Preview.Builder().build().also {
                                 it.setSurfaceProvider(pv.surfaceProvider)
                             }
@@ -555,6 +582,7 @@ fun LiveCameraOverlay(
             IconButton(
                 onClick = onClose,
                 modifier = Modifier
+                    .size(48.dp)
                     .clip(CircleShape)
                     .background(palette.voidBg.copy(alpha = 0.8f))
                     .testTag("live_camera_close")
@@ -566,7 +594,9 @@ fun LiveCameraOverlay(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .widthIn(max = 600.dp)
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(16.dp)
                 .clip(MaterialTheme.shapes.large)
                 .background(palette.voidBg.copy(alpha = 0.88f))

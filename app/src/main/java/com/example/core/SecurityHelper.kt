@@ -16,7 +16,7 @@ object SecurityHelper {
     }
 
     fun verifyPin(pin: String, storedHash: String): Boolean {
-        if (storedHash.isBlank()) return true
+        if (storedHash.isBlank()) return false
         return hashPin(pin) == storedHash
     }
 
@@ -33,6 +33,7 @@ object SecurityHelper {
         activity: FragmentActivity,
         title: String = "J.A.R.V.I.S Security Clearance",
         subtitle: String = "Verify identity to unlock neural core, Sir.",
+        negativeButtonText: String = "Use PIN",
         onSuccess: () -> Unit,
         onError: (String) -> Unit
     ) {
@@ -61,7 +62,7 @@ object SecurityHelper {
         val promptInfo = BiometricPrompt.PromptInfo.Builder()
             .setTitle(title)
             .setSubtitle(subtitle)
-            .setNegativeButtonText("Use PIN")
+            .setNegativeButtonText(negativeButtonText)
             .build()
 
         prompt.authenticate(promptInfo)

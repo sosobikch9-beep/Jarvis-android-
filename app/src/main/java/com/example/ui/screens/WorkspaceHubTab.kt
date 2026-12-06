@@ -80,18 +80,18 @@ fun WorkspaceHubTab(viewModel: JarvisViewModel) {
                         Button(
                             onClick = { viewModel.launchGoogleOAuth() },
                             colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                            modifier = Modifier.height(44.dp).testTag("workspace_connect_oauth")
+                            modifier = Modifier.height(48.dp).testTag("workspace_connect_oauth")
                         ) { Text("Connect Google") }
                     } else {
                         Button(
                             onClick = { viewModel.refreshInbox() },
                             colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                            modifier = Modifier.height(44.dp)
+                            modifier = Modifier.height(48.dp)
                         ) { Text("Unread Inbox") }
-                        OutlinedButton(onClick = { viewModel.refreshAgenda() }, modifier = Modifier.height(44.dp)) {
+                        OutlinedButton(onClick = { viewModel.refreshAgenda() }, modifier = Modifier.height(48.dp)) {
                             Text("Check Agenda", color = palette.accentPrimary)
                         }
-                        OutlinedButton(onClick = { viewModel.disconnectGoogleOAuth() }, modifier = Modifier.height(44.dp)) {
+                        OutlinedButton(onClick = { viewModel.disconnectGoogleOAuth() }, modifier = Modifier.height(48.dp)) {
                             Text("Disconnect", color = palette.textSecondary)
                         }
                     }
@@ -161,12 +161,12 @@ fun WorkspaceHubTab(viewModel: JarvisViewModel) {
                     Button(
                         onClick = { viewModel.summarizeAndDraftReply(pastedText) },
                         colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                        modifier = Modifier.height(44.dp)
+                        modifier = Modifier.height(48.dp)
                     ) { Text("Summarize & Draft") }
                     listOf("WhatsApp", "Telegram", "SMS", "Email").forEach { ch ->
                         OutlinedButton(
                             onClick = { viewModel.launchComposerDeepLink(ch, recipient, pastedText.ifBlank { workspaceResult }) },
-                            modifier = Modifier.height(44.dp)
+                            modifier = Modifier.height(48.dp)
                         ) { Text(ch, color = palette.accentPrimary) }
                     }
                 }
@@ -194,19 +194,19 @@ fun WorkspaceHubTab(viewModel: JarvisViewModel) {
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accentPrimary, unfocusedBorderColor = palette.border, focusedTextColor = palette.textPrimary, unfocusedTextColor = palette.textPrimary)
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { viewModel.runWikipediaLookup(researchQuery.ifBlank { "Iron Man" }) }, modifier = Modifier.height(42.dp)) {
+                    OutlinedButton(onClick = { viewModel.runWikipediaLookup(researchQuery.ifBlank { "Iron Man" }) }, modifier = Modifier.height(48.dp)) {
                         Text("Wikipedia", color = palette.accentPrimary)
                     }
-                    OutlinedButton(onClick = { viewModel.runCryptoQuote(researchQuery.ifBlank { "bitcoin" }) }, modifier = Modifier.height(42.dp)) {
+                    OutlinedButton(onClick = { viewModel.runCryptoQuote(researchQuery.ifBlank { "bitcoin" }) }, modifier = Modifier.height(48.dp)) {
                         Text("Crypto Quote", color = palette.accentPrimary)
                     }
-                    OutlinedButton(onClick = { viewModel.runFxConvert(100.0, "USD", "EUR") }, modifier = Modifier.height(42.dp)) {
+                    OutlinedButton(onClick = { viewModel.runFxConvert(100.0, "USD", "EUR") }, modifier = Modifier.height(48.dp)) {
                         Text("100 USD->EUR", color = palette.accentPrimary)
                     }
                     Button(
                         onClick = { viewModel.submitMessage("Deep research: ${researchQuery.ifBlank { "latest AI breakthroughs" }}") },
                         colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                        modifier = Modifier.height(42.dp)
+                        modifier = Modifier.height(48.dp)
                     ) { Text("Deep Research") }
                 }
                 if (busy) {

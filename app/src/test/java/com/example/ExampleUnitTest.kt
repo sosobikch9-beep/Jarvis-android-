@@ -31,6 +31,8 @@ class ExampleUnitTest {
         val hash = SecurityHelper.hashPin("4289")
         assertTrue(SecurityHelper.verifyPin("4289", hash))
         assertFalse(SecurityHelper.verifyPin("0000", hash))
+        assertFalse(SecurityHelper.verifyPin("", ""))
+        assertFalse(SecurityHelper.verifyPin("4289", ""))
     }
 
     @Test

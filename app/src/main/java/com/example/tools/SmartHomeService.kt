@@ -45,6 +45,9 @@ class SmartHomeService {
         if (baseUrl.isBlank() || token.isBlank()) {
             return Result.failure(IllegalStateException("Home Assistant Base URL and Access Token are not configured in Settings."))
         }
+        if (!baseUrl.startsWith("http://", ignoreCase = true) && !baseUrl.startsWith("https://", ignoreCase = true)) {
+            return Result.failure(IllegalStateException("Home Assistant Base URL must start with http:// or https://."))
+        }
 
         val entityId = device.entityIdOrUrl.trim()
         val domain = entityId.substringBefore('.', "homeassistant")
@@ -84,6 +87,9 @@ class SmartHomeService {
                 if (baseUrl.isBlank() || token.isBlank()) {
                     return@withContext Result.failure(IllegalStateException("Home Assistant is not configured in Settings."))
                 }
+                if (!baseUrl.startsWith("http://", ignoreCase = true) && !baseUrl.startsWith("https://", ignoreCase = true)) {
+                    return@withContext Result.failure(IllegalStateException("Home Assistant Base URL must start with http:// or https://."))
+                }
                 val request = Request.Builder()
                     .url("$baseUrl/api/states/$entityId")
                     .addHeader("Authorization", "Bearer $token")
@@ -108,9 +114,12 @@ class SmartHomeService {
         action: String,
         settings: JarvisSettings
     ): Result<String> {
-        val ip = settings.hueBridgeIp.trim()
+        val rawHost = settings.hueBridgeIp.trim()
+            .removePrefix("http://")
+            .removePrefix("https://")
+            .trimEnd('/')
         val user = settings.hueUsername.trim()
-        if (ip.isBlank() || user.isBlank()) {
+        if (rawHost.isBlank() || user.isBlank()) {
             return Result.failure(IllegalStateException("Philips Hue Bridge IP and Username are not configured in Settings."))
         }
         val lightId = device.entityIdOrUrl.trim().ifBlank { "1" }
@@ -119,7 +128,7 @@ class SmartHomeService {
             "off", "turn_off" -> false
             else -> !device.isOn
         }
-        val url = "http://$ip/api/$user/lights/$lightId/state"
+        val url = "http://$rawHost/api/$user/lights/$lightId/state"
         val body = JSONObject().apply { put("on", turnOn) }
         val req = Request.Builder()
             .url(url)

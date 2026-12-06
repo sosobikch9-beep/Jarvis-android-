@@ -94,7 +94,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val appContext = application.applicationContext
     private val database = JarvisDatabase.getInstance(appContext)
     private val settingsRepo = SettingsRepository(appContext)
-    private val repository = JarvisRepository(database.jarvisDao(), settingsRepo)
+    private val repository = JarvisRepository(database.jarvisDao(), settingsRepo, appContext)
     private val weatherService = WeatherService(appContext)
     private val smartHomeService = SmartHomeService()
     private val workspaceService = GoogleWorkspaceService(appContext, repository)
@@ -109,45 +109,41 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     )
 
     private var continueAfterSpeech = false
+    private var pendingCallStart = false
     private var activeRequestJob: Job? = null
     private var lowBatteryWarnedThisSession = false
     private var lastLiveFrameMillis = 0L
     private var activeCallRecordingTitle = "Meeting"
 
-    lateinit var voiceEngine: JarvisVoiceEngine
-        private set
-
-    init {
-        voiceEngine = JarvisVoiceEngine(
-            context = appContext,
-            onTranscriptReady = { transcript ->
-                submitMessage(transcript, fromVoice = true)
-            },
-            onWakePhraseDetected = {
-                JarvisSoundEffects.playListenTone(appContext, settings.value.soundEffectsEnabled)
-                JarvisSoundEffects.hapticTap(appContext, settings.value.hapticsEnabled)
-                _statusHint.value = "Listening, Sir..."
-                voiceEngine.startActiveListening()
-            },
-            onSpeechCompleted = {
-                if ((continueAfterSpeech && settings.value.continuousConversation) || _isInActiveCall.value) {
-                    continueAfterSpeech = false
-                    if (!voiceEngine.isMuted.value) {
-                        voiceEngine.startActiveListening()
-                    }
-                } else {
-                    continueAfterSpeech = false
-                    voiceEngine.resumeWakeIfDesired()
-                }
-            },
-            onVoiceError = { message ->
-                _errorBanner.value = message
-            }
-        )
-    }
-
     val settings: StateFlow<JarvisSettings> = repository.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, JarvisSettings())
+
+    val voiceEngine: JarvisVoiceEngine = JarvisVoiceEngine(
+        context = appContext,
+        onTranscriptReady = { transcript ->
+            submitMessage(transcript, fromVoice = true)
+        },
+        onWakePhraseDetected = {
+            JarvisSoundEffects.playListenTone(appContext, settings.value.soundEffectsEnabled)
+            JarvisSoundEffects.hapticTap(appContext, settings.value.hapticsEnabled)
+            _statusHint.value = "Listening, Sir..."
+            voiceEngine.startActiveListening()
+        },
+        onSpeechCompleted = {
+            if ((continueAfterSpeech && settings.value.continuousConversation) || _isInActiveCall.value) {
+                continueAfterSpeech = false
+                if (!voiceEngine.isMuted.value) {
+                    voiceEngine.startActiveListening()
+                }
+            } else {
+                continueAfterSpeech = false
+                voiceEngine.resumeWakeIfDesired()
+            }
+        },
+        onVoiceError = { message ->
+            _errorBanner.value = message
+        }
+    )
 
     val chatMessages: StateFlow<List<ChatMessageEntity>> = repository.chatMessages
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -417,7 +413,25 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun openCallFromNotification(callId: Long) {
+        if (callId <= 0L) return
+        viewModelScope.launch {
+            val currentIncoming = _incomingCall.value
+            if (_isInActiveCall.value || (currentIncoming != null && currentIncoming.id == callId)) {
+                return@launch
+            }
+            val call = withContext(Dispatchers.IO) {
+                repository.getAllCallsOnce().firstOrNull { it.id == callId }
+            } ?: return@launch
+            if (call.isEnabled && call.triggerAtMillis <= System.currentTimeMillis()) {
+                advanceOrDisableCall(call, answeredOrHandled = true)
+            }
+            triggerIncomingCall(call)
+        }
+    }
+
     private fun triggerIncomingCall(call: ScheduledCallEntity) {
+        if (_incomingCall.value?.id == call.id && _incomingCall.value != null) return
         _incomingCall.value = call
         JarvisSoundEffects.startIncomingCallRing(appContext, settings.value.hapticsEnabled)
         JarvisNotificationHelper.notifyIncomingCall(appContext, call.id, call.title, call.message)
@@ -426,6 +440,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun answerIncomingCall() {
         val call = _incomingCall.value ?: return
         JarvisSoundEffects.stopIncomingCallRing(appContext)
+        JarvisNotificationHelper.cancelIncomingCallNotification(appContext, call.id)
         _incomingCall.value = null
         _callDurationSeconds.value = 0
         _isInActiveCall.value = true
@@ -444,6 +459,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun declineIncomingCall() {
         val call = _incomingCall.value ?: return
         JarvisSoundEffects.stopIncomingCallRing(appContext)
+        JarvisNotificationHelper.cancelIncomingCallNotification(appContext, call.id)
         _incomingCall.value = null
         if (call.isEmergency && call.id > 0 && call.retryCount < 3) {
             viewModelScope.launch {
@@ -461,6 +477,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun snoozeIncomingCall(minutes: Int = 5) {
         val call = _incomingCall.value ?: return
         JarvisSoundEffects.stopIncomingCallRing(appContext)
+        JarvisNotificationHelper.cancelIncomingCallNotification(appContext, call.id)
         _incomingCall.value = null
         viewModelScope.launch {
             if (call.id > 0) {
@@ -495,23 +512,27 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun startCallJarvisMode(hasAudioPermission: Boolean, requestAudioPermission: () -> Unit) {
+        if (!hasAudioPermission) {
+            pendingCallStart = true
+            requestAudioPermission()
+            return
+        }
+        pendingCallStart = false
         _callDurationSeconds.value = 0
         _isInActiveCall.value = true
         JarvisSoundEffects.playListenTone(appContext, settings.value.soundEffectsEnabled)
         continueAfterSpeech = true
-        if (hasAudioPermission) {
-            voiceEngine.speak("On the line, Sir. How may I assist?", forceSpeak = true)
-        } else {
-            requestAudioPermission()
-        }
+        voiceEngine.speak("On the line, Sir. How may I assist?", forceSpeak = true)
     }
 
     fun endActiveCall() {
+        pendingCallStart = false
         _isInActiveCall.value = false
         _callDurationSeconds.value = 0
         continueAfterSpeech = false
         voiceEngine.stopSpeaking()
         voiceEngine.stopActiveListening()
+        voiceEngine.resetAudioMode()
         JarvisSoundEffects.playConfirmTone(appContext, settings.value.soundEffectsEnabled)
     }
 
@@ -548,8 +569,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun onAudioPermissionResult(granted: Boolean) {
         if (granted) {
             _errorBanner.value = null
-            voiceEngine.startActiveListening()
+            if (pendingCallStart) {
+                startCallJarvisMode(hasAudioPermission = true, requestAudioPermission = {})
+            } else {
+                voiceEngine.startActiveListening()
+            }
         } else {
+            pendingCallStart = false
             _errorBanner.value = "Apologies, Sir. Microphone access is required for voice commands, though you may type below."
         }
     }
@@ -590,7 +616,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     val m = async(Dispatchers.IO) { repository.getMemoriesOnce() }
                     h.await() to m.await()
                 }
-                viewModelScope.launch(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     repository.addChatMessage(role = "user", text = text)
                 }
 
@@ -612,7 +638,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
                 continueAfterSpeech = (fromVoice && currentSettings.continuousConversation) || _isInActiveCall.value
                 voiceEngine.speak(result.text, forceSpeak = _isInActiveCall.value)
-                viewModelScope.launch(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     repository.addChatMessage(role = "jarvis", text = result.text, toolBadges = result.toolBadges)
                 }
             } catch (e: TimeoutCancellationException) {
@@ -664,7 +690,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                     return@launch
                 }
 
-                viewModelScope.launch(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     repository.addChatMessage(role = "user", text = promptText, imageUri = persistedPath)
                 }
 
@@ -685,7 +711,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
                 continueAfterSpeech = currentSettings.continuousConversation
                 voiceEngine.speak(result.text)
-                viewModelScope.launch(Dispatchers.IO) {
+                withContext(Dispatchers.IO) {
                     repository.addChatMessage(role = "jarvis", text = result.text, toolBadges = listOf("Vision") + result.toolBadges)
                 }
             } catch (e: TimeoutCancellationException) {
@@ -781,6 +807,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                         voiceEngine.speak(obs)
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Log.w(TAG, "Live camera frame analysis skipped: ${e.message}")
             } finally {
@@ -810,8 +838,10 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun launchGoogleOAuth() {
         val cid = settings.value.googleOAuthClientId
-        if (!workspaceService.launchOAuthConsent(cid)) {
-            _errorBanner.value = "Please enter your Google OAuth Client ID in Settings first, Sir."
+        viewModelScope.launch {
+            if (!workspaceService.launchOAuthConsent(cid)) {
+                _errorBanner.value = "Please enter your Google OAuth Client ID in Settings first, Sir."
+            }
         }
     }
 
@@ -1088,7 +1118,17 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun deleteMeetingRecording(id: Long) { viewModelScope.launch { repository.deleteMeetingRecording(id) } }
+    fun deleteMeetingRecording(id: Long) {
+        viewModelScope.launch {
+            val match = repository.getMeetingRecordingsOnce().firstOrNull { it.id == id }
+            if (match != null && match.audioPath.isNotBlank()) {
+                withContext(Dispatchers.IO) {
+                    runCatching { File(match.audioPath).delete() }
+                }
+            }
+            repository.deleteMeetingRecording(id)
+        }
+    }
 
     fun triggerWeeklyReview() {
         submitMessage("Run my weekly review right now, Jarvis, covering tasks, habits, expenses, and journal highlights.")
@@ -1221,6 +1261,11 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             voiceEngine.stopSpeaking()
             voiceEngine.stopActiveListening()
+            withContext(Dispatchers.IO) {
+                runCatching { File(appContext.filesDir, "meetings").deleteRecursively() }
+                runCatching { File(appContext.filesDir, "images").deleteRecursively() }
+                runCatching { File(appContext.cacheDir, "camera").deleteRecursively() }
+            }
             repository.clearAllData()
             _isLocked.value = false
         }

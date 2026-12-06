@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +20,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Call
@@ -174,7 +178,7 @@ private fun CallCard(
         Text(call.message, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
         Spacer(modifier = Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton(onClick = onRingNow, modifier = Modifier.height(40.dp)) {
+            OutlinedButton(onClick = onRingNow, modifier = Modifier.height(48.dp)) {
                 Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = palette.accentPrimary)
                 Spacer(modifier = Modifier.width(6.dp))
                 Text("Ring Now", color = palette.accentPrimary)
@@ -186,6 +190,7 @@ private fun CallCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScheduleCallDialog(
     onDismiss: () -> Unit,
@@ -203,7 +208,10 @@ private fun ScheduleCallDialog(
         containerColor = palette.surfaceElevated,
         title = { Text("Schedule JARVIS Call", color = palette.accentPrimary) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 OutlinedTextField(
                     value = title, onValueChange = { title = it }, label = { Text("Call Title") }, singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
@@ -215,7 +223,7 @@ private fun ScheduleCallDialog(
                     colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = palette.accentPrimary, unfocusedBorderColor = palette.border, focusedTextColor = palette.textPrimary, unfocusedTextColor = palette.textPrimary)
                 )
                 Text("Delay from now (minutes)", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf(1, 5, 10, 30, 60).forEach { m ->
                         FilterChip(
                             selected = delayMins == m,
@@ -225,7 +233,7 @@ private fun ScheduleCallDialog(
                         )
                     }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("ONCE", "DAILY", "WEEKDAYS").forEach { rec ->
                         FilterChip(
                             selected = recurrence == rec,

@@ -721,8 +721,8 @@ private fun TopCommandHeader(
             )
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
+        FlowRow(
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             FilterChip(
@@ -976,12 +976,14 @@ private fun ChatBubble(
             ) {
                 listOf("Thanks!", "What's next?", "Explain this").forEach { prompt ->
                     Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(50))
                             .background(palette.surface.copy(alpha = 0.88f))
                             .border(1.dp, palette.border, RoundedCornerShape(50))
                             .clickable { onQuickFollowUp(prompt) }
-                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
                     ) {
                         Text(prompt, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                     }

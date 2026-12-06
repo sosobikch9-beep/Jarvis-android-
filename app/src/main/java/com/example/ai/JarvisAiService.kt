@@ -64,6 +64,8 @@ private const val FALLBACK_TIMEOUT_MS = 20_000L
 private const val LIVE_CAM_TIMEOUT_MS = 8_000L
 private const val MAX_TOOL_HOPS = 5
 
+private val CONFIRM_WORD_REGEX = Regex("\\b(?:confirm|confirmed|yes|yeah|yep|proceed|go ahead|do it|execute|approve|oui|confirme|sí|si)\\b")
+private val CONFIRM_STRONG_REGEX = Regex("\\b(?:confirm|confirmed|proceed|go ahead|do it|execute|approve)\\b")
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
 private val TRANSIENT_SERVER_ERROR_PHRASES = listOf(
@@ -759,14 +761,19 @@ class JarvisAiService(
 
     private fun isUserConfirmation(userText: String, lastJarvisText: String): Boolean {
         val lower = userText.lowercase().trim()
-        val explicitKeywords = listOf(
-            "confirm", "confirmed", "yes", "yeah", "yep", "proceed", "go ahead",
-            "do it", "execute", "approve", "نعم", "أكد", "oui", "confirme", "sí", "si"
-        )
-        if (explicitKeywords.any { lower == it || lower.contains(it) }) return true
+        if (lower.isEmpty()) return false
+        val matchesLatin = CONFIRM_WORD_REGEX.containsMatchIn(lower)
+        val matchesArabic = lower.contains("نعم") || lower.contains("أكد")
+        val userConfirmedWord = matchesLatin || matchesArabic
+        if (!userConfirmedWord) return false
+
         val prevLower = lastJarvisText.lowercase()
-        return !(prevLower.contains("confirm") || prevLower.contains("shall i") || prevLower.contains("proceed"))
-            .not() && explicitKeywords.any { lower.contains(it) }
+        val assistantAsked = prevLower.contains("confirm") ||
+            prevLower.contains("shall i") ||
+            prevLower.contains("proceed") ||
+            prevLower.contains("would you like me to")
+        val explicitSelfConfirm = CONFIRM_STRONG_REGEX.containsMatchIn(lower)
+        return assistantAsked || explicitSelfConfirm
     }
 
     private fun needsSensitiveConfirmation(settings: JarvisSettings, userConfirmed: Boolean): Pair<JsonObject, String?>? {
@@ -831,8 +838,8 @@ class JarvisAiService(
                 val category = args["category"]?.jsonPrimitive?.contentOrNull ?: "REMINDER"
                 val isEmergency = args["is_emergency"]?.jsonPrimitive?.booleanOrNull ?: false
 
-                val triggerAt = if (delayMins != null && delayMins > 0) {
-                    System.currentTimeMillis() + delayMins * 60_000L
+                val triggerAt = if (delayMins != null && (delayMins > 0 || hour == null)) {
+                    System.currentTimeMillis() + delayMins.coerceAtLeast(1) * 60_000L
                 } else {
                     val h = (hour ?: Calendar.getInstance().get(Calendar.HOUR_OF_DAY)).coerceIn(0, 23)
                     Calendar.getInstance().apply {

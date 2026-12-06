@@ -39,6 +39,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -151,8 +152,14 @@ fun ProductivityHubTab(viewModel: JarvisViewModel) {
                                 Text(h.name, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
                                 Text("Streak: ${h.streak} days", style = MaterialTheme.typography.labelSmall, color = palette.accentPrimary)
                             }
-                            OutlinedButton(onClick = { viewModel.checkInHabit(h) }) { Text("Check In", color = HudGreen) }
-                            IconButton(onClick = { viewModel.deleteHabit(h.id) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
+                            OutlinedButton(
+                                onClick = { viewModel.checkInHabit(h) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) { Text("Check In", color = HudGreen) }
+                            IconButton(
+                                onClick = { viewModel.deleteHabit(h.id) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
                         }
                     }
                 }
@@ -184,7 +191,7 @@ fun ProductivityHubTab(viewModel: JarvisViewModel) {
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                            modifier = Modifier.fillMaxWidth().height(44.dp)
+                            modifier = Modifier.fillMaxWidth().height(48.dp)
                         ) { Text("Log Expense") }
                     }
                     items(expenses.take(10), key = { it.id }) { e ->
@@ -194,7 +201,10 @@ fun ProductivityHubTab(viewModel: JarvisViewModel) {
                         ) {
                             Text("${e.description} (${e.category})", modifier = Modifier.weight(1f), color = palette.textPrimary)
                             Text("${e.amount} ${e.currency}", color = palette.accentPrimary)
-                            IconButton(onClick = { viewModel.deleteExpense(e.id) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
+                            IconButton(
+                                onClick = { viewModel.deleteExpense(e.id) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
                         }
                     }
                     item {
@@ -218,11 +228,17 @@ fun ProductivityHubTab(viewModel: JarvisViewModel) {
                             modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.small).background(palette.surface).padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(onClick = { viewModel.toggleShoppingItem(item) }) {
+                            IconButton(
+                                onClick = { viewModel.toggleShoppingItem(item) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
                                 Icon(if (item.isChecked) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked, contentDescription = "Toggle", tint = if (item.isChecked) HudGreen else palette.accentPrimary)
                             }
                             Text(item.name, modifier = Modifier.weight(1f), color = palette.textPrimary)
-                            IconButton(onClick = { viewModel.deleteShoppingItem(item.id) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
+                            IconButton(
+                                onClick = { viewModel.deleteShoppingItem(item.id) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
                         }
                     }
                 }
@@ -252,8 +268,14 @@ fun ProductivityHubTab(viewModel: JarvisViewModel) {
                                 Text(g.title, color = palette.textPrimary)
                                 Text("${g.currentStreak}/${g.targetDays} days", style = MaterialTheme.typography.labelSmall, color = palette.accentPrimary)
                             }
-                            OutlinedButton(onClick = { viewModel.incrementGoal(g) }) { Text("+1 Day", color = palette.accentPrimary) }
-                            IconButton(onClick = { viewModel.deleteGoal(g.id) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
+                            OutlinedButton(
+                                onClick = { viewModel.incrementGoal(g) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) { Text("+1 Day", color = palette.accentPrimary) }
+                            IconButton(
+                                onClick = { viewModel.deleteGoal(g.id) },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
                         }
                     }
                     item {
@@ -269,9 +291,9 @@ fun ProductivityHubTab(viewModel: JarvisViewModel) {
                             Button(
                                 onClick = { if (journalInput.isNotBlank()) { viewModel.addJournalEntry(journalInput); journalInput = "" } },
                                 colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                                modifier = Modifier.weight(1f).height(44.dp)
+                                modifier = Modifier.weight(1f).height(48.dp)
                             ) { Text("Save Entry") }
-                            OutlinedButton(onClick = { viewModel.summarizeTodayJournal() }, modifier = Modifier.weight(1f).height(44.dp)) {
+                            OutlinedButton(onClick = { viewModel.summarizeTodayJournal() }, modifier = Modifier.weight(1f).height(48.dp)) {
                                 Text("AI Summary", color = palette.accentPrimary)
                             }
                         }
@@ -323,7 +345,10 @@ fun ProductivityHubTab(viewModel: JarvisViewModel) {
                         Column(modifier = Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(palette.surface).border(1.dp, palette.border, MaterialTheme.shapes.medium).padding(12.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("${m.title} (${m.durationSeconds}s)", style = MaterialTheme.typography.titleSmall, color = palette.accentPrimary, modifier = Modifier.weight(1f))
-                                IconButton(onClick = { viewModel.deleteMeetingRecording(m.id) }) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
+                                IconButton(
+                                    onClick = { viewModel.deleteMeetingRecording(m.id) },
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) { Icon(Icons.Rounded.DeleteOutline, contentDescription = "Delete", tint = HudRed) }
                             }
                             Text(m.summary.ifBlank { "Processing summary…" }, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
                         }
