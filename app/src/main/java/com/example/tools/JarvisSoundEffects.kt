@@ -18,6 +18,7 @@ import kotlin.math.sin
 
 object JarvisSoundEffects {
     private val scope = CoroutineScope(Dispatchers.IO)
+    @Volatile
     private var activeRingtone: Ringtone? = null
 
     fun playBootTone(context: Context, enabled: Boolean) {
@@ -61,6 +62,7 @@ object JarvisSoundEffects {
         }
     }
 
+    @Synchronized
     fun startIncomingCallRing(context: Context, hapticsEnabled: Boolean) {
         stopIncomingCallRing(context)
         try {
@@ -92,6 +94,7 @@ object JarvisSoundEffects {
         }
     }
 
+    @Synchronized
     fun stopIncomingCallRing(context: Context) {
         try {
             activeRingtone?.stop()
@@ -124,8 +127,9 @@ object JarvisSoundEffects {
             phase += 2.0 * PI * freq / sampleRate
             buffer[i] = (sin(phase) * envelope * volume * Short.MAX_VALUE).toInt().toShort()
         }
+        var track: AudioTrack? = null
         try {
-            val track = AudioTrack.Builder()
+            track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
@@ -142,11 +146,21 @@ object JarvisSoundEffects {
                 .setBufferSizeInBytes(buffer.size * 2)
                 .setTransferMode(AudioTrack.MODE_STATIC)
                 .build()
-            track.write(buffer, 0, buffer.size)
-            track.play()
-            Thread.sleep(durationMs.toLong() + 40L)
-            track.release()
+            if (track.state == AudioTrack.STATE_INITIALIZED) {
+                track.write(buffer, 0, buffer.size)
+                track.play()
+                Thread.sleep(durationMs.toLong() + 40L)
+            }
         } catch (_: Exception) {
+        } finally {
+            try {
+                track?.stop()
+            } catch (_: Exception) {
+            }
+            try {
+                track?.release()
+            } catch (_: Exception) {
+            }
         }
     }
 }
