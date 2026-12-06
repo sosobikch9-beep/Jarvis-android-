@@ -3,7 +3,7 @@ package com.example.ai
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import com.example.core.ensureFirebaseInitialized
+import com.example.core.ensureAppCheckTokenReady
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.MemoryEntryEntity
 import com.example.data.local.RoutineEntity
@@ -480,12 +480,8 @@ class JarvisAiService(
         return built
     }
 
-    private fun requireFirebaseReady() {
-        if (ensureFirebaseInitialized(context) == null) {
-            throw IllegalStateException(
-                "Firebase is not initialized in this APK build (missing google-services.json configuration). Ensure app/google-services.json is included when building the APK."
-            )
-        }
+    private suspend fun requireFirebaseReady() {
+        ensureAppCheckTokenReady(context)
     }
 
     private fun buildSystemPrompt(

@@ -25,6 +25,9 @@ private const val EXPECTED_PROJECT_ID = "gen-lang-client-0047075754"
 @Volatile
 private var activeProviderLabel: String = "uninitialized"
 
+@Volatile
+private var firstAppCheckError: String? = null
+
 fun ensureFirebaseInitialized(context: Context): FirebaseApp? {
     val appContext = context.applicationContext ?: context
     return try {
@@ -137,6 +140,36 @@ private fun installRecaptchaProvider(context: Context): Boolean {
     return true
 }
 
+suspend fun ensureAppCheckTokenReady(context: Context) {
+    val app = ensureFirebaseInitialized(context)
+        ?: throw IllegalStateException(
+            "Firebase is not initialized in this APK build (missing google-services.json configuration)."
+        )
+    val outcome = withTimeoutOrNull(8_000L) {
+        suspendCancellableCoroutine<Result<String>> { cont ->
+            FirebaseAppCheck.getInstance(app).getAppCheckToken(false)
+                .addOnCompleteListener { task ->
+                    if (!cont.isActive) return@addOnCompleteListener
+                    if (task.isSuccessful) {
+                        cont.resume(Result.success(task.result?.token.orEmpty()))
+                    } else {
+                        val ex = task.exception ?: IllegalStateException("Unknown App Check failure")
+                        cont.resume(Result.failure(ex))
+                    }
+                }
+        }
+    } ?: Result.failure(IllegalStateException("App Check attestation timed out after 8s."))
+
+    outcome.onFailure { ex ->
+        val desc = "${ex.javaClass.simpleName}: ${ex.localizedMessage ?: "unknown"}"
+        if (firstAppCheckError == null && !desc.contains("Too many attempts", ignoreCase = true)) {
+            firstAppCheckError = desc
+        }
+        val effective = firstAppCheckError ?: desc
+        throw IllegalStateException("App Check attestation failed ($effective)", ex)
+    }
+}
+
 suspend fun diagnoseAppCheckFailure(context: Context): String {
     val app = ensureFirebaseInitialized(context)
         ?: return "FirebaseApp is not initialized (missing google-services.json)."
@@ -146,6 +179,7 @@ suspend fun diagnoseAppCheckFailure(context: Context): String {
     } else {
         ""
     }
+    val firstErrNote = firstAppCheckError?.let { ", firstError=$it" }.orEmpty()
     val tokenOutcome = withTimeoutOrNull(6_000L) {
         suspendCancellableCoroutine { cont ->
             FirebaseAppCheck.getInstance(app).getAppCheckToken(true)
@@ -162,5 +196,5 @@ suspend fun diagnoseAppCheckFailure(context: Context): String {
         }
     } ?: "timed out after 6s"
 
-    return "project=$projectId$projectMismatchNote, provider=$activeProviderLabel, check=$tokenOutcome"
+    return "project=$projectId$projectMismatchNote, provider=$activeProviderLabel$firstErrNote, check=$tokenOutcome"
 }
