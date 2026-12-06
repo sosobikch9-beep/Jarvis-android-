@@ -15,6 +15,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.ai.JarvisAiService
 import com.example.core.SecurityHelper
+import com.example.core.diagnoseAppCheckFailure
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.GoalEntity
@@ -1202,14 +1203,18 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    private fun friendlyErrorMessage(e: Exception): String {
+    private suspend fun friendlyErrorMessage(e: Exception): String {
         val raw = e.localizedMessage.orEmpty()
         return when {
             raw.contains("Default FirebaseApp is not initialized", ignoreCase = true) ||
                 raw.contains("google-services.json", ignoreCase = true) ->
                 "Apologies, Sir. Firebase failed to initialize in this APK build because app/google-services.json was missing when the APK was compiled."
-            raw.contains("403", ignoreCase = true) || raw.contains("App Check", ignoreCase = true) ->
-                "Apologies, Sir. Security attestation (App Check) was declined: $raw"
+            raw.contains("403", ignoreCase = true) ||
+                raw.contains("App Check", ignoreCase = true) ||
+                raw.contains("attestation", ignoreCase = true) -> {
+                val diag = runCatching { diagnoseAppCheckFailure(appContext) }.getOrElse { it.localizedMessage.orEmpty() }
+                "Apologies, Sir. Security attestation (App Check) was declined: $raw\n[$diag]"
+            }
             raw.contains("429", ignoreCase = true) || raw.contains("quota", ignoreCase = true) ->
                 "Apologies, Sir. Gemini rate limit reached. Please try again shortly."
             else -> "My apologies, Sir. Something went awry: ${raw.ifBlank { "Unknown communication error." }}"

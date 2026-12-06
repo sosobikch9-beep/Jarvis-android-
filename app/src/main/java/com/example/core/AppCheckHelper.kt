@@ -8,6 +8,9 @@ import com.google.firebase.FirebaseApp
 import com.google.firebase.appcheck.FirebaseAppCheck
 import com.google.firebase.appcheck.debug.DebugAppCheckProviderFactory
 import com.google.firebase.appcheck.recaptcha.RecaptchaAppCheckProviderFactory
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 private const val TAG = "AppCheckInit"
 private const val DEBUG_TOKEN_EXTRA = "FIREBASE_APPCHECK_DEBUG_TOKEN"
@@ -17,6 +20,10 @@ private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_S
 private const val APP_CHECK_META_PREFS = "com.example.appcheck.meta"
 private const val KEY_INJECTED_DEBUG_TOKEN = "has_injected_debug_token"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
+private const val EXPECTED_PROJECT_ID = "gen-lang-client-0047075754"
+
+@Volatile
+private var activeProviderLabel: String = "uninitialized"
 
 fun ensureFirebaseInitialized(context: Context): FirebaseApp? {
     val appContext = context.applicationContext ?: context
@@ -66,6 +73,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                activeProviderLabel = "Debug (intent)"
                 Log.d(TAG, "App Check debug secret configured from launch Intent.")
                 return
             }
@@ -77,6 +85,7 @@ fun configureAppCheck(context: Context, intent: Intent?) {
                 FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                     DebugAppCheckProviderFactory.getInstance()
                 )
+                activeProviderLabel = "Debug (persisted)"
                 Log.d(TAG, "DebugAppCheckProviderFactory installed with persisted debug secret.")
                 return
             }
@@ -98,11 +107,13 @@ fun configureAppCheck(context: Context, intent: Intent?) {
             FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
                 DebugAppCheckProviderFactory.getInstance()
             )
+            activeProviderLabel = "Debug (fallback)"
             Log.w(TAG, "Fell back to DebugAppCheckProviderFactory without recaptcha_site_key.")
         } else {
             installRecaptchaProvider(context)
         }
     } catch (e: Exception) {
+        activeProviderLabel = "init-error: ${e.message}"
         Log.e(TAG, "Failed to initialize Firebase App Check", e)
     }
 }
@@ -121,6 +132,35 @@ private fun installRecaptchaProvider(context: Context): Boolean {
     FirebaseAppCheck.getInstance().installAppCheckProviderFactory(
         RecaptchaAppCheckProviderFactory.getInstance(siteKey)
     )
+    activeProviderLabel = "reCAPTCHA"
     Log.d(TAG, "RecaptchaAppCheckProviderFactory installed.")
     return true
+}
+
+suspend fun diagnoseAppCheckFailure(context: Context): String {
+    val app = ensureFirebaseInitialized(context)
+        ?: return "FirebaseApp is not initialized (missing google-services.json)."
+    val projectId = app.options.projectId.orEmpty().ifBlank { "unknown" }
+    val projectMismatchNote = if (projectId != EXPECTED_PROJECT_ID) {
+        " — project mismatch (APK uses '$projectId', expected '$EXPECTED_PROJECT_ID' from AI Studio app/google-services.json)"
+    } else {
+        ""
+    }
+    val tokenOutcome = withTimeoutOrNull(6_000L) {
+        suspendCancellableCoroutine { cont ->
+            FirebaseAppCheck.getInstance(app).getAppCheckToken(true)
+                .addOnCompleteListener { task ->
+                    if (!cont.isActive) return@addOnCompleteListener
+                    if (task.isSuccessful) {
+                        val len = task.result?.token?.length ?: 0
+                        cont.resume("token fetched (len=$len)")
+                    } else {
+                        val ex = task.exception
+                        cont.resume("${ex?.javaClass?.simpleName ?: "Error"}: ${ex?.localizedMessage ?: "unknown"}")
+                    }
+                }
+        }
+    } ?: "timed out after 6s"
+
+    return "project=$projectId$projectMismatchNote, provider=$activeProviderLabel, check=$tokenOutcome"
 }
