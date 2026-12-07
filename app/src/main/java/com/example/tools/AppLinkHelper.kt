@@ -26,8 +26,18 @@ object AppLinkHelper {
                 Intent(Intent.ACTION_SENDTO, "smsto:${Uri.encode(recipient)}".toUri())
             }
             cleanTarget.startsWith("mailto:") || cleanTarget == "email" || cleanTarget == "mail" -> {
-                val address = cleanTarget.removePrefix("mailto:").ifEmpty { value }
-                Intent(Intent.ACTION_SENDTO, "mailto:${Uri.encode(address)}".toUri())
+                val rawTarget = target.trim()
+                val mailUri = if (rawTarget.startsWith("mailto:", ignoreCase = true)) {
+                    val afterPrefix = rawTarget.substring("mailto:".length)
+                    if (afterPrefix.contains('?')) {
+                        "mailto:$afterPrefix"
+                    } else {
+                        "mailto:${Uri.encode(afterPrefix.ifEmpty { value })}"
+                    }
+                } else {
+                    "mailto:${Uri.encode(value)}"
+                }
+                Intent(Intent.ACTION_SENDTO, mailUri.toUri())
             }
             cleanTarget == "youtube" -> {
                 val url = if (value.isNotBlank()) {

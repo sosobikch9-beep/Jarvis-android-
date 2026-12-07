@@ -24,6 +24,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.os.HandlerCompat
 import com.example.core.ensureAppCheckTokenReady
+import com.example.core.isAppCheckRecentlyFailed
 import com.example.data.prefs.GeminiPrebuiltVoice
 import com.example.data.prefs.JarvisLanguage
 import com.example.data.prefs.JarvisMode
@@ -312,6 +313,7 @@ class JarvisVoiceEngine(
     }
 
     private suspend fun tryGeminiTts(text: String): Boolean {
+        if (isAppCheckRecentlyFailed()) return false
         return try {
             ensureAppCheckTokenReady(context)
             withTimeout(5_000L) {

@@ -16,6 +16,9 @@ import androidx.lifecycle.viewModelScope
 import com.example.ai.JarvisAiService
 import com.example.core.SecurityHelper
 import com.example.core.diagnoseAppCheckFailure
+import com.example.core.getAppCheckStatusLabel
+import com.example.core.getCustomAppCheckDebugToken
+import com.example.core.saveCustomAppCheckDebugToken
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.GoalEntity
@@ -256,6 +259,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     private val _isUtilityBusy = MutableStateFlow(false)
     val isUtilityBusy: StateFlow<Boolean> = _isUtilityBusy.asStateFlow()
+
+    private val _appCheckStatus = MutableStateFlow(getAppCheckStatusLabel(appContext))
+    val appCheckStatus: StateFlow<String> = _appCheckStatus.asStateFlow()
+
+    private val _customAppCheckToken = MutableStateFlow(getCustomAppCheckDebugToken(appContext))
+    val customAppCheckToken: StateFlow<String> = _customAppCheckToken.asStateFlow()
 
     val orbState: StateFlow<OrbState> = combine(
         voiceEngine.isListening,
@@ -1213,7 +1222,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
                 raw.contains("App Check", ignoreCase = true) ||
                 raw.contains("attestation", ignoreCase = true) -> {
                 val diag = runCatching { diagnoseAppCheckFailure(appContext) }.getOrElse { it.localizedMessage.orEmpty() }
-                "Apologies, Sir. Security attestation (App Check) was declined: $raw\n[$diag]"
+                "Apologies, Sir. Security attestation (App Check) was declined: $raw\n" +
+                    "If this Release APK was sideloaded outside Google Play, open Settings -> App Check Attestation to apply a Firebase Console debug token.\n[$diag]"
             }
             raw.contains("429", ignoreCase = true) || raw.contains("quota", ignoreCase = true) ->
                 "Apologies, Sir. Gemini rate limit reached. Please try again shortly."
@@ -1222,6 +1232,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun dismissError() { _errorBanner.value = null }
+    fun dismissStatusHint() { _statusHint.value = null }
     fun dismissAlert() { _triggeredAlert.value = null }
     fun cancelTimer(id: Long) { viewModelScope.launch { repository.deleteTimerAlarm(id) } }
 
@@ -1243,7 +1254,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun setGeminiVoice(voice: GeminiPrebuiltVoice) { viewModelScope.launch { repository.setGeminiVoice(voice) } }
     fun setSpeechRate(rate: Float) { viewModelScope.launch { repository.setSpeechRate(rate) } }
     fun setSpeechPitch(pitch: Float) { viewModelScope.launch { repository.setSpeechPitch(pitch) } }
-    fun setElevenLabsConfig(key: String, voiceId: String) { viewModelScope.launch { repository.setElevenLabsConfig(key, voiceId) } }
+    fun setElevenLabsConfig(key: String, voiceId: String) {
+        viewModelScope.launch {
+            repository.setElevenLabsConfig(key, voiceId)
+            _statusHint.value = "ElevenLabs voice configuration saved, Sir."
+        }
+    }
     fun setModel(model: JarvisGeminiModel) { viewModelScope.launch { repository.setModel(model) } }
     fun setTheme(variant: JarvisThemeVariant) { viewModelScope.launch { repository.setTheme(variant) } }
     fun setMode(mode: JarvisMode) { viewModelScope.launch { repository.setMode(mode) } }
@@ -1253,11 +1269,40 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     fun setBatteryWarningsEnabled(enabled: Boolean) { viewModelScope.launch { repository.setBatteryWarningsEnabled(enabled) } }
     fun setSmartHomeEnabled(enabled: Boolean) { viewModelScope.launch { repository.setSmartHomeEnabled(enabled) } }
     fun setWorkspaceEnabled(enabled: Boolean) { viewModelScope.launch { repository.setWorkspaceEnabled(enabled) } }
-    fun setHomeAssistantConfig(url: String, token: String) { viewModelScope.launch { repository.setHomeAssistantConfig(url, token) } }
-    fun setHueConfig(ip: String, user: String) { viewModelScope.launch { repository.setHueConfig(ip, user) } }
-    fun setOAuthClientId(clientId: String) { viewModelScope.launch { repository.setOAuthClientId(clientId) } }
+    fun setHomeAssistantConfig(url: String, token: String) {
+        viewModelScope.launch {
+            repository.setHomeAssistantConfig(url, token)
+            _statusHint.value = "Home Assistant credentials saved, Sir."
+        }
+    }
+    fun setHueConfig(ip: String, user: String) {
+        viewModelScope.launch {
+            repository.setHueConfig(ip, user)
+            _statusHint.value = "Philips Hue bridge settings saved, Sir."
+        }
+    }
+    fun setOAuthClientId(clientId: String) {
+        viewModelScope.launch {
+            repository.setOAuthClientId(clientId)
+            _statusHint.value = "Google OAuth Client ID saved, Sir."
+        }
+    }
     fun savePin(pin: String) {
-        viewModelScope.launch { repository.setPinHash(if (pin.isBlank()) "" else SecurityHelper.hashPin(pin)) }
+        viewModelScope.launch {
+            repository.setPinHash(if (pin.isBlank()) "" else SecurityHelper.hashPin(pin))
+            _statusHint.value = if (pin.isBlank()) "Security PIN removed." else "Security PIN updated, Sir."
+        }
+    }
+    fun saveCustomAppCheckToken(token: String) {
+        val (ok, msg) = saveCustomAppCheckDebugToken(appContext, token)
+        _customAppCheckToken.value = getCustomAppCheckDebugToken(appContext)
+        _appCheckStatus.value = getAppCheckStatusLabel(appContext)
+        if (ok) {
+            _errorBanner.value = null
+            _statusHint.value = msg
+        } else {
+            _errorBanner.value = msg
+        }
     }
     fun setBiometricEnabled(enabled: Boolean) { viewModelScope.launch { repository.setBiometricEnabled(enabled) } }
     fun setVoiceConfirmSensitive(enabled: Boolean) { viewModelScope.launch { repository.setVoiceConfirmSensitive(enabled) } }
@@ -1273,6 +1318,7 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             }
             repository.clearAllData()
             _isLocked.value = false
+            _statusHint.value = "All local data cleared, Sir."
         }
     }
 

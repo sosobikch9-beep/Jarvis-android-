@@ -1,6 +1,9 @@
 package com.example.ui.screens
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.RecordVoiceOver
@@ -35,6 +39,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -80,6 +85,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -92,9 +98,14 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val voices by viewModel.availableVoices.collectAsStateWithLifecycle()
+    val statusHint by viewModel.statusHint.collectAsStateWithLifecycle()
+    val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
+    val appCheckStatus by viewModel.appCheckStatus.collectAsStateWithLifecycle()
+    val customAppCheckToken by viewModel.customAppCheckToken.collectAsStateWithLifecycle()
 
     var showVoiceDropdown by remember { mutableStateOf(false) }
     var showClearDataConfirm by remember { mutableStateOf(false) }
+    var localClipboardNotice by remember { mutableStateOf<String?>(null) }
 
     var elevenKey by remember(settings.elevenLabsApiKey) { mutableStateOf(settings.elevenLabsApiKey) }
     var elevenVoice by remember(settings.elevenLabsVoiceId) { mutableStateOf(settings.elevenLabsVoiceId) }
@@ -103,6 +114,7 @@ fun SettingsScreen(
     var hueIp by remember(settings.hueBridgeIp) { mutableStateOf(settings.hueBridgeIp) }
     var hueUser by remember(settings.hueUsername) { mutableStateOf(settings.hueUsername) }
     var oauthClientId by remember(settings.googleOAuthClientId) { mutableStateOf(settings.googleOAuthClientId) }
+    var appCheckTokenInput by remember(customAppCheckToken) { mutableStateOf(customAppCheckToken) }
     var newPin by remember { mutableStateOf("") }
 
     val audioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -134,6 +146,62 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text("SYSTEM CALIBRATION", style = MaterialTheme.typography.headlineMedium, color = palette.accentPrimary)
+
+            if (!errorBanner.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(HudRed.copy(alpha = 0.14f))
+                        .border(1.dp, HudRed.copy(alpha = 0.7f), MaterialTheme.shapes.small)
+                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                        .testTag("settings_error_banner"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = errorBanner.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = { viewModel.dismissError() },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_dismiss_error")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss error", tint = HudRed)
+                    }
+                }
+            }
+
+            val activeNotice = localClipboardNotice ?: statusHint
+            if (!activeNotice.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.small)
+                        .background(HudGreen.copy(alpha = 0.14f))
+                        .border(1.dp, HudGreen.copy(alpha = 0.65f), MaterialTheme.shapes.small)
+                        .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp)
+                        .testTag("settings_status_banner"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = activeNotice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textPrimary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(
+                        onClick = {
+                            localClipboardNotice = null
+                            viewModel.dismissStatusHint()
+                        },
+                        modifier = Modifier.minimumInteractiveComponentSize().testTag("settings_dismiss_status")
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Dismiss status", tint = HudGreen)
+                    }
+                }
+            }
 
             // 1. Themes
             SettingsSectionCard(title = "HUD Visual Theme") {
@@ -457,7 +525,75 @@ fun SettingsScreen(
                 }
             }
 
-            // 9. Backup Export & Clear Data
+            // 9. App Check Attestation
+            SettingsSectionCard(title = "App Check Attestation") {
+                Text(
+                    text = appCheckStatus,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.accentPrimary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Leave blank for normal Release builds. Only needed if sideloading outside Google Play shows a 403 App Check error (add this token in Firebase Console -> App Check -> Apps -> JARVIS -> Manage debug tokens).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = appCheckTokenInput,
+                    onValueChange = { appCheckTokenInput = it },
+                    label = { Text("Optional Firebase Console Debug Token (UUID)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("appcheck_token_input"),
+                    colors = fieldColors(palette)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            appCheckTokenInput = UUID.randomUUID().toString()
+                            localClipboardNotice = "Generated new App Check UUID. Copy it and register it in Firebase Console -> App Check -> Manage debug tokens, then tap Apply Token."
+                        },
+                        modifier = Modifier.height(48.dp).testTag("generate_appcheck_uuid_button")
+                    ) { Text("Generate UUID", color = palette.accentPrimary) }
+
+                    OutlinedButton(
+                        onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            cb?.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", appCheckTokenInput.trim()))
+                            localClipboardNotice = "Debug token copied to clipboard."
+                        },
+                        enabled = appCheckTokenInput.isNotBlank(),
+                        modifier = Modifier.height(48.dp).testTag("copy_appcheck_token_button")
+                    ) { Text("Copy", color = palette.accentPrimary) }
+
+                    Button(
+                        onClick = {
+                            localClipboardNotice = null
+                            viewModel.saveCustomAppCheckToken(appCheckTokenInput)
+                        },
+                        enabled = appCheckTokenInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
+                        modifier = Modifier.height(48.dp).testTag("apply_appcheck_token_button")
+                    ) { Text("Apply Token") }
+
+                    if (customAppCheckToken.isNotBlank() || appCheckTokenInput.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                appCheckTokenInput = ""
+                                localClipboardNotice = null
+                                viewModel.saveCustomAppCheckToken("")
+                            },
+                            modifier = Modifier.height(48.dp).testTag("reset_appcheck_button")
+                        ) { Text("Use reCAPTCHA", color = HudRed) }
+                    }
+                }
+            }
+
+            // 10. Backup Export & Clear Data
             SettingsSectionCard(title = "Data Backup & Reset") {
                 OutlinedButton(
                     onClick = { exportLauncher.launch("jarvis_full_backup.json") },

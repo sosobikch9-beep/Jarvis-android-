@@ -71,11 +71,15 @@ jobs:
               print(f"::warning::google-services.json project_id ({project_id}) differs from AI Studio project (gen-lang-client-0047075754); App Check reCAPTCHA key may mismatch.")
           PY
 
-      - name: Build Debug APK
+      - name: Build Release APK
         run: |
+          cp debug.keystore release.keystore
+          keytool -changealias -keystore release.keystore -storepass android -alias androiddebugkey -destalias upload -keypass android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
-          cp app/build/outputs/apk/debug/app-debug.apk JARVIS.apk
+          KEYSTORE_PATH="$(pwd)/release.keystore" STORE_PASSWORD=android KEY_PASSWORD=android \
+            ./gradlew assembleRelease --no-daemon -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+          cp app/build/outputs/apk/release/app-release.apk JARVIS.apk
+          rm -f release.keystore
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

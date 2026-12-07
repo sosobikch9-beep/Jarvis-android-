@@ -59,8 +59,8 @@ import java.util.Date
 import java.util.Locale
 
 private const val TAG = "JarvisAiService"
-private const val PRIMARY_TIMEOUT_MS = 10_000L
-private const val FALLBACK_TIMEOUT_MS = 20_000L
+private const val PRIMARY_TIMEOUT_MS = 20_000L
+private const val FALLBACK_TIMEOUT_MS = 35_000L
 private const val LIVE_CAM_TIMEOUT_MS = 8_000L
 private const val MAX_TOOL_HOPS = 5
 
@@ -611,7 +611,7 @@ class JarvisAiService(
         val wantsDetail = lower.contains("code") || lower.contains("explain") ||
             lower.contains("research") || lower.contains("briefing") ||
             lower.contains("write") || lower.contains("story") || lower.contains("summary")
-        val maxTokens = if (wantsDetail) 2048 else 640
+        val maxTokens = if (wantsDetail) 4096 else 1536
         val primary = buildModel(settings.model.modelId, systemPrompt, includeTools, maxTokens)
         val fallback = buildModel(JarvisGeminiModel.FLASH_LITE_3_5.modelId, systemPrompt, includeTools, maxTokens)
 
@@ -641,11 +641,16 @@ class JarvisAiService(
                 }
             }
 
+            val preToolFallback = StringBuilder()
             var hops = 0
             while (pendingCalls.isNotEmpty() && hops < MAX_TOOL_HOPS) {
                 hops++
                 val callsToRun = pendingCalls.toList()
                 pendingCalls.clear()
+                if (streamBuffer.isNotEmpty()) {
+                    preToolFallback.clear()
+                    preToolFallback.append(streamBuffer)
+                }
                 streamBuffer.clear()
 
                 val responseParts = mutableListOf<FunctionResponsePart>()
@@ -679,7 +684,8 @@ class JarvisAiService(
                 }
             }
 
-            streamBuffer.toString().trim() to attemptBadges.toList()
+            val finalStream = streamBuffer.toString().trim().ifBlank { preToolFallback.toString().trim() }
+            finalStream to attemptBadges.toList()
         }
 
         val safeText = finalText.ifBlank {
