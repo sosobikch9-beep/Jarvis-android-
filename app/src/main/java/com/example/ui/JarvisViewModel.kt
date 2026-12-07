@@ -13,12 +13,17 @@ import android.util.Log
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.ai.GeminiRestClient
+import com.example.ai.InvalidApiKeyException
 import com.example.ai.JarvisAiService
+import com.example.ai.MissingApiKeyException
+import com.example.ai.ModelNotFoundException
+import com.example.ai.OfflineException
+import com.example.ai.QuotaExceededException
+import com.example.ai.ServerException
+import com.example.ai.TimeoutException
+import com.example.core.GeminiApiKeyStore
 import com.example.core.SecurityHelper
-import com.example.core.diagnoseAppCheckFailure
-import com.example.core.getAppCheckStatusLabel
-import com.example.core.getCustomAppCheckDebugToken
-import com.example.core.saveCustomAppCheckDebugToken
 import com.example.data.local.ChatMessageEntity
 import com.example.data.local.ExpenseEntity
 import com.example.data.local.GoalEntity
@@ -98,6 +103,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val appContext = application.applicationContext
     private val database = JarvisDatabase.getInstance(appContext)
     private val settingsRepo = SettingsRepository(appContext)
+    private val apiKeyStore = GeminiApiKeyStore(appContext)
+    private val restClient = GeminiRestClient()
     private val repository = JarvisRepository(database.jarvisDao(), settingsRepo, appContext)
     private val weatherService = WeatherService(appContext)
     private val smartHomeService = SmartHomeService()
@@ -105,6 +112,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val researchService = ResearchAndUtilityService()
     private val aiService = JarvisAiService(
         context = appContext,
+        apiKeyStore = apiKeyStore,
+        restClient = restClient,
         repository = repository,
         weatherService = weatherService,
         smartHomeService = smartHomeService,
@@ -124,6 +133,8 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     val voiceEngine: JarvisVoiceEngine = JarvisVoiceEngine(
         context = appContext,
+        apiKeyStore = apiKeyStore,
+        restClient = restClient,
         onTranscriptReady = { transcript ->
             submitMessage(transcript, fromVoice = true)
         },
@@ -260,11 +271,20 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
     private val _isUtilityBusy = MutableStateFlow(false)
     val isUtilityBusy: StateFlow<Boolean> = _isUtilityBusy.asStateFlow()
 
-    private val _appCheckStatus = MutableStateFlow(getAppCheckStatusLabel(appContext))
-    val appCheckStatus: StateFlow<String> = _appCheckStatus.asStateFlow()
+    private val _hasApiKey = MutableStateFlow(apiKeyStore.hasApiKey())
+    val hasApiKey: StateFlow<Boolean> = _hasApiKey.asStateFlow()
 
-    private val _customAppCheckToken = MutableStateFlow(getCustomAppCheckDebugToken(appContext))
-    val customAppCheckToken: StateFlow<String> = _customAppCheckToken.asStateFlow()
+    private val _maskedApiKey = MutableStateFlow(apiKeyStore.getMaskedKeyPreview())
+    val maskedApiKey: StateFlow<String> = _maskedApiKey.asStateFlow()
+
+    private val _showApiKeyOnboardingPrompt = MutableStateFlow(false)
+    val showApiKeyOnboardingPrompt: StateFlow<Boolean> = _showApiKeyOnboardingPrompt.asStateFlow()
+
+    private val _isVerifyingApiKey = MutableStateFlow(false)
+    val isVerifyingApiKey: StateFlow<Boolean> = _isVerifyingApiKey.asStateFlow()
+
+    private val _apiKeyDialogError = MutableStateFlow<String?>(null)
+    val apiKeyDialogError: StateFlow<String?> = _apiKeyDialogError.asStateFlow()
 
     val orbState: StateFlow<OrbState> = combine(
         voiceEngine.isListening,
@@ -330,10 +350,16 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         JarvisSoundEffects.playBootTone(appContext, s.soundEffectsEnabled)
         delay(2200L)
         _showBootOverlay.value = false
+        if (!apiKeyStore.hasApiKey() && !apiKeyStore.hasCompletedInitialPrompt()) {
+            _showApiKeyOnboardingPrompt.value = true
+        }
     }
 
     fun dismissBootOverlay() {
         _showBootOverlay.value = false
+        if (!apiKeyStore.hasApiKey() && !apiKeyStore.hasCompletedInitialPrompt()) {
+            _showApiKeyOnboardingPrompt.value = true
+        }
     }
 
     fun unlockWithPin(pin: String) {
@@ -609,6 +635,13 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         _errorBanner.value = null
         _statusHint.value = null
 
+        if (!apiKeyStore.hasApiKey()) {
+            _errorBanner.value = "Sir, I need your Gemini API key before I can respond. Please paste it in Settings > API Key."
+            _apiKeyDialogError.value = null
+            _showApiKeyOnboardingPrompt.value = true
+            return
+        }
+
         if (!isNetworkAvailable()) {
             _errorBanner.value = "Apologies, Sir. We appear to be offline. Local notes, tasks, and memories remain accessible."
             return
@@ -674,6 +707,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun submitVisionImage(uri: Uri, promptText: String = "What am I looking at, Jarvis?") {
         _errorBanner.value = null
+        if (!apiKeyStore.hasApiKey()) {
+            _errorBanner.value = "Sir, visual analysis requires your Gemini API key. Please add it in Settings > API Key."
+            _apiKeyDialogError.value = null
+            _showApiKeyOnboardingPrompt.value = true
+            return
+        }
         if (!isNetworkAvailable()) {
             _errorBanner.value = "Apologies, Sir. Visual analysis requires an active network connection."
             return
@@ -745,6 +784,12 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
 
     fun submitDocument(uri: Uri, promptText: String = "Summarize and extract the key takeaways from this file, Sir.") {
         _errorBanner.value = null
+        if (!apiKeyStore.hasApiKey()) {
+            _errorBanner.value = "Sir, document analysis requires your Gemini API key. Please add it in Settings > API Key."
+            _apiKeyDialogError.value = null
+            _showApiKeyOnboardingPrompt.value = true
+            return
+        }
         if (!isNetworkAvailable()) {
             _errorBanner.value = "Apologies, Sir. Document analysis requires network connectivity."
             return
@@ -1212,22 +1257,26 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
         return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
     }
 
-    private suspend fun friendlyErrorMessage(e: Exception): String {
-        val raw = e.localizedMessage.orEmpty()
-        return when {
-            raw.contains("Default FirebaseApp is not initialized", ignoreCase = true) ||
-                raw.contains("google-services.json", ignoreCase = true) ->
-                "Apologies, Sir. Firebase failed to initialize in this APK build because app/google-services.json was missing when the APK was compiled."
-            raw.contains("403", ignoreCase = true) ||
-                raw.contains("App Check", ignoreCase = true) ||
-                raw.contains("attestation", ignoreCase = true) -> {
-                val diag = runCatching { diagnoseAppCheckFailure(appContext) }.getOrElse { it.localizedMessage.orEmpty() }
-                "Apologies, Sir. Security attestation (App Check) was declined: $raw\n" +
-                    "If this Release APK was sideloaded outside Google Play, open Settings -> App Check Attestation to apply a Firebase Console debug token.\n[$diag]"
+    private fun friendlyErrorMessage(e: Exception): String {
+        return when (e) {
+            is MissingApiKeyException ->
+                "Sir, no Gemini API key is configured yet. Please paste your API key in Settings > API Key."
+            is InvalidApiKeyException ->
+                "Apologies, Sir. That Gemini API key was rejected as invalid or unauthorized. Please check or replace it in Settings > API Key."
+            is QuotaExceededException ->
+                "Apologies, Sir. Your Gemini API quota or rate limit has been exceeded. Please wait briefly or check your Google AI Studio quota."
+            is OfflineException ->
+                "Apologies, Sir. Unable to reach Gemini servers—you appear to be offline. Local notes, tasks, and memories remain available."
+            is TimeoutException ->
+                "My apologies, Sir. The Gemini relay timed out before a response arrived. Please try again."
+            is ModelNotFoundException ->
+                "Apologies, Sir. Model '${e.modelId}' is unavailable for your API key. Try selecting a different model in Settings."
+            is ServerException ->
+                "Apologies, Sir. Gemini returned a server error (HTTP ${e.statusCode}). Please retry shortly."
+            else -> {
+                val raw = e.localizedMessage.orEmpty()
+                "My apologies, Sir. Something went awry: ${raw.ifBlank { "Unknown communication error." }}"
             }
-            raw.contains("429", ignoreCase = true) || raw.contains("quota", ignoreCase = true) ->
-                "Apologies, Sir. Gemini rate limit reached. Please try again shortly."
-            else -> "My apologies, Sir. Something went awry: ${raw.ifBlank { "Unknown communication error." }}"
         }
     }
 
@@ -1293,16 +1342,108 @@ class JarvisViewModel(application: Application) : AndroidViewModel(application) 
             _statusHint.value = if (pin.isBlank()) "Security PIN removed." else "Security PIN updated, Sir."
         }
     }
-    fun saveCustomAppCheckToken(token: String) {
-        val (ok, msg) = saveCustomAppCheckDebugToken(appContext, token)
-        _customAppCheckToken.value = getCustomAppCheckDebugToken(appContext)
-        _appCheckStatus.value = getAppCheckStatusLabel(appContext)
-        if (ok) {
-            _errorBanner.value = null
-            _statusHint.value = msg
-        } else {
-            _errorBanner.value = msg
+    fun openApiKeyPrompt() {
+        _apiKeyDialogError.value = null
+        _showApiKeyOnboardingPrompt.value = true
+    }
+
+    fun dismissApiKeyPrompt() {
+        apiKeyStore.markInitialPromptShown()
+        _apiKeyDialogError.value = null
+        _showApiKeyOnboardingPrompt.value = false
+    }
+
+    fun openGoogleAiStudioKeyPage() {
+        AppLinkHelper.openAppOrLink(appContext, "https://aistudio.google.com/apikey", null)
+    }
+
+    fun saveAndVerifyApiKey(rawKey: String, fromOnboarding: Boolean = false) {
+        val clean = GeminiApiKeyStore.sanitizeKeyInput(rawKey)
+        if (clean.isEmpty()) {
+            val msg = "Please paste a valid Gemini API key first, Sir."
+            if (fromOnboarding) _apiKeyDialogError.value = msg else _errorBanner.value = msg
+            return
         }
+        if (!isNetworkAvailable()) {
+            apiKeyStore.saveApiKey(clean)
+            apiKeyStore.markInitialPromptShown()
+            _hasApiKey.value = true
+            _maskedApiKey.value = apiKeyStore.getMaskedKeyPreview()
+            _apiKeyDialogError.value = null
+            if (fromOnboarding) _showApiKeyOnboardingPrompt.value = false
+            _errorBanner.value = null
+            _statusHint.value = "API key encrypted and stored locally, Sir, though we appear offline so I could not verify it yet."
+            return
+        }
+        viewModelScope.launch {
+            _isVerifyingApiKey.value = true
+            _apiKeyDialogError.value = null
+            _errorBanner.value = null
+            val res = restClient.verifyApiKey(clean)
+            _isVerifyingApiKey.value = false
+            res.fold(
+                onSuccess = {
+                    apiKeyStore.saveApiKey(clean)
+                    apiKeyStore.markInitialPromptShown()
+                    _hasApiKey.value = true
+                    _maskedApiKey.value = apiKeyStore.getMaskedKeyPreview()
+                    _apiKeyDialogError.value = null
+                    _errorBanner.value = null
+                    _showApiKeyOnboardingPrompt.value = false
+                    _statusHint.value = "Gemini API key encrypted and verified, Sir. Neural uplink active."
+                    JarvisSoundEffects.playConfirmTone(appContext, settings.value.soundEffectsEnabled)
+                },
+                onFailure = { err ->
+                    val ex = err as? Exception ?: Exception(err.localizedMessage)
+                    val friendly = friendlyErrorMessage(ex)
+                    if (ex is QuotaExceededException || ex is OfflineException || ex is TimeoutException) {
+                        apiKeyStore.saveApiKey(clean)
+                        apiKeyStore.markInitialPromptShown()
+                        _hasApiKey.value = true
+                        _maskedApiKey.value = apiKeyStore.getMaskedKeyPreview()
+                        if (fromOnboarding) _showApiKeyOnboardingPrompt.value = false
+                    }
+                    if (fromOnboarding && ex is InvalidApiKeyException) {
+                        _apiKeyDialogError.value = friendly
+                    } else {
+                        _errorBanner.value = friendly
+                    }
+                }
+            )
+        }
+    }
+
+    fun testApiKey(candidateInput: String? = null) {
+        val clean = GeminiApiKeyStore.sanitizeKeyInput(candidateInput.orEmpty())
+            .ifBlank { apiKeyStore.getApiKey() }
+        if (clean.isEmpty()) {
+            _errorBanner.value = "Sir, no Gemini API key is entered or saved yet."
+            return
+        }
+        if (!isNetworkAvailable()) {
+            _errorBanner.value = "Apologies, Sir. We appear to be offline and cannot test the API key right now."
+            return
+        }
+        viewModelScope.launch {
+            _isVerifyingApiKey.value = true
+            _errorBanner.value = null
+            val res = restClient.verifyApiKey(clean)
+            _isVerifyingApiKey.value = false
+            res.fold(
+                onSuccess = { msg -> _statusHint.value = msg },
+                onFailure = { err ->
+                    _errorBanner.value = friendlyErrorMessage(err as? Exception ?: Exception(err.localizedMessage))
+                }
+            )
+        }
+    }
+
+    fun removeApiKey() {
+        apiKeyStore.clearApiKey()
+        _hasApiKey.value = false
+        _maskedApiKey.value = ""
+        _errorBanner.value = null
+        _statusHint.value = "Gemini API key removed from encrypted storage, Sir."
     }
     fun setBiometricEnabled(enabled: Boolean) { viewModelScope.launch { repository.setBiometricEnabled(enabled) } }
     fun setVoiceConfirmSensitive(enabled: Boolean) { viewModelScope.launch { repository.setVoiceConfirmSensitive(enabled) } }

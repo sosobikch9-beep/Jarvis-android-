@@ -7,18 +7,17 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.example.core.ensureFirebaseInitialized
+import com.example.core.GeminiApiKeyStore
 import com.example.data.local.JarvisDatabase
 import com.example.data.prefs.SettingsRepository
 import com.example.data.repository.JarvisRepository
 import com.example.ui.OrbState
+import com.example.ui.components.ApiKeyOnboardingOverlay
 import com.example.ui.components.JarvisOrb
 import com.example.ui.theme.JarvisTheme
-import com.google.firebase.FirebaseApp
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -88,11 +87,43 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun `firebase app initializes from google services config`() {
+    fun `api key store manages key lifecycle and masking`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        val app = ensureFirebaseInitialized(context)
-        assertNotNull("Expected FirebaseApp to initialize from google-services.json", app)
-        assertTrue(FirebaseApp.getApps(context).isNotEmpty())
+        val backingPrefs = context.getSharedPreferences("test_api_key_prefs", Context.MODE_PRIVATE)
+        backingPrefs.edit().clear().commit()
+        val store = GeminiApiKeyStore(context, prefsOverride = backingPrefs)
+
+        assertFalse(store.hasApiKey())
+        assertFalse(store.hasCompletedInitialPrompt())
+
+        store.saveApiKey("  test-key-1234567890\n")
+        assertTrue(store.hasApiKey())
+        assertEquals("test-key-1234567890", store.getApiKey())
+        assertEquals("tes••••7890", store.getMaskedKeyPreview())
+
+        store.markInitialPromptShown()
+        assertTrue(store.hasCompletedInitialPrompt())
+
+        store.clearApiKey()
+        assertFalse(store.hasApiKey())
+    }
+
+    @Test
+    fun `api key onboarding prompt renders with actions`() {
+        composeTestRule.setContent {
+            JarvisTheme {
+                ApiKeyOnboardingOverlay(
+                    isVerifying = false,
+                    errorText = null,
+                    onSaveAndConnect = {},
+                    onOpenAiStudio = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.onNodeWithTag("api_key_onboarding_overlay").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_api_key_input").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("onboarding_save_key_button").assertIsDisplayed()
     }
 
     @Test

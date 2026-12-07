@@ -1,7 +1,6 @@
 package com.example.ui.screens
 
 import android.Manifest
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.pm.PackageManager
@@ -30,10 +29,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -65,6 +69,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
@@ -77,6 +82,7 @@ import com.example.data.prefs.JarvisLanguage
 import com.example.data.prefs.JarvisMode
 import com.example.data.prefs.JarvisTtsEngine
 import com.example.ui.JarvisViewModel
+import com.example.ui.theme.HudAmber
 import com.example.ui.theme.HudGreen
 import com.example.ui.theme.HudRed
 import com.example.ui.theme.JarvisThemeVariant
@@ -85,7 +91,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
-import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -100,13 +105,16 @@ fun SettingsScreen(
     val voices by viewModel.availableVoices.collectAsStateWithLifecycle()
     val statusHint by viewModel.statusHint.collectAsStateWithLifecycle()
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
-    val appCheckStatus by viewModel.appCheckStatus.collectAsStateWithLifecycle()
-    val customAppCheckToken by viewModel.customAppCheckToken.collectAsStateWithLifecycle()
+    val hasApiKey by viewModel.hasApiKey.collectAsStateWithLifecycle()
+    val maskedApiKey by viewModel.maskedApiKey.collectAsStateWithLifecycle()
+    val isVerifyingApiKey by viewModel.isVerifyingApiKey.collectAsStateWithLifecycle()
 
     var showVoiceDropdown by remember { mutableStateOf(false) }
     var showClearDataConfirm by remember { mutableStateOf(false) }
     var localClipboardNotice by remember { mutableStateOf<String?>(null) }
 
+    var geminiKeyInput by remember { mutableStateOf("") }
+    var revealGeminiKey by remember { mutableStateOf(false) }
     var elevenKey by remember(settings.elevenLabsApiKey) { mutableStateOf(settings.elevenLabsApiKey) }
     var elevenVoice by remember(settings.elevenLabsVoiceId) { mutableStateOf(settings.elevenLabsVoiceId) }
     var haUrl by remember(settings.haBaseUrl) { mutableStateOf(settings.haBaseUrl) }
@@ -114,7 +122,6 @@ fun SettingsScreen(
     var hueIp by remember(settings.hueBridgeIp) { mutableStateOf(settings.hueBridgeIp) }
     var hueUser by remember(settings.hueUsername) { mutableStateOf(settings.hueUsername) }
     var oauthClientId by remember(settings.googleOAuthClientId) { mutableStateOf(settings.googleOAuthClientId) }
-    var appCheckTokenInput by remember(customAppCheckToken) { mutableStateOf(customAppCheckToken) }
     var newPin by remember { mutableStateOf("") }
 
     val audioLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -203,7 +210,130 @@ fun SettingsScreen(
                 }
             }
 
-            // 1. Themes
+            // 1. API Key (Direct Gemini REST)
+            SettingsSectionCard(title = "API Key") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Key,
+                        contentDescription = null,
+                        tint = if (hasApiKey) HudGreen else HudAmber
+                    )
+                    Text(
+                        text = if (hasApiKey) {
+                            "Encrypted Gemini API key active ($maskedApiKey)"
+                        } else {
+                            "No Gemini API key saved yet"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (hasApiKey) HudGreen else HudAmber
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "JARVIS calls the Gemini API directly with your key stored locally in EncryptedSharedPreferences. Never hardcoded or logged.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = palette.textSecondary
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = geminiKeyInput,
+                    onValueChange = { geminiKeyInput = it },
+                    label = { Text(if (hasApiKey) "Replace Gemini API Key" else "Enter Gemini API Key") },
+                    placeholder = { Text("Paste key from Google AI Studio") },
+                    singleLine = true,
+                    enabled = !isVerifyingApiKey,
+                    visualTransformation = if (revealGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                    trailingIcon = {
+                        IconButton(
+                            onClick = { revealGeminiKey = !revealGeminiKey },
+                            modifier = Modifier.minimumInteractiveComponentSize()
+                        ) {
+                            Icon(
+                                imageVector = if (revealGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                contentDescription = if (revealGeminiKey) "Hide API key" else "Show API key",
+                                tint = palette.textSecondary
+                            )
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().testTag("settings_api_key_input"),
+                    colors = fieldColors(palette)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            val pasted = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                            if (pasted.isNotBlank()) {
+                                geminiKeyInput = pasted.trim()
+                                localClipboardNotice = "API key pasted from clipboard. Tap Save & Verify."
+                            } else {
+                                localClipboardNotice = "Clipboard is empty."
+                            }
+                        },
+                        enabled = !isVerifyingApiKey,
+                        modifier = Modifier.height(48.dp).testTag("settings_paste_api_key_button")
+                    ) { Text("Paste", color = palette.accentPrimary) }
+
+                    Button(
+                        onClick = {
+                            localClipboardNotice = null
+                            viewModel.saveAndVerifyApiKey(geminiKeyInput, fromOnboarding = false)
+                            geminiKeyInput = ""
+                        },
+                        enabled = !isVerifyingApiKey && geminiKeyInput.isNotBlank(),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
+                        modifier = Modifier.height(48.dp).testTag("settings_save_api_key_button")
+                    ) {
+                        if (isVerifyingApiKey) {
+                            CircularProgressIndicator(color = palette.voidBg, strokeWidth = 2.dp, modifier = Modifier.height(18.dp).width(18.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("Verifying…")
+                        } else {
+                            Text("Save & Verify")
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = {
+                            localClipboardNotice = null
+                            viewModel.testApiKey(geminiKeyInput)
+                        },
+                        enabled = !isVerifyingApiKey && (hasApiKey || geminiKeyInput.isNotBlank()),
+                        modifier = Modifier.height(48.dp).testTag("settings_test_api_key_button")
+                    ) { Text("Test Key", color = palette.accentPrimary) }
+
+                    OutlinedButton(
+                        onClick = { viewModel.openGoogleAiStudioKeyPage() },
+                        enabled = !isVerifyingApiKey,
+                        modifier = Modifier.height(48.dp).testTag("settings_get_api_key_button")
+                    ) {
+                        Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = palette.accentPrimary)
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Get Key", color = palette.accentPrimary)
+                    }
+
+                    if (hasApiKey) {
+                        OutlinedButton(
+                            onClick = {
+                                geminiKeyInput = ""
+                                localClipboardNotice = null
+                                viewModel.removeApiKey()
+                            },
+                            enabled = !isVerifyingApiKey,
+                            modifier = Modifier.height(48.dp).testTag("settings_remove_api_key_button")
+                        ) { Text("Remove Key", color = HudRed) }
+                    }
+                }
+            }
+
+            // 2. Themes
             SettingsSectionCard(title = "HUD Visual Theme") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     JarvisThemeVariant.entries.forEach { variant ->
@@ -521,74 +651,6 @@ fun SettingsScreen(
                             Text(model.displayName, style = MaterialTheme.typography.titleSmall, color = if (selected) palette.accentPrimary else palette.textPrimary)
                             Text(model.description, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                         }
-                    }
-                }
-            }
-
-            // 9. App Check Attestation
-            SettingsSectionCard(title = "App Check Attestation") {
-                Text(
-                    text = appCheckStatus,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.accentPrimary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = "Leave blank for normal Release builds. Only needed if sideloading outside Google Play shows a 403 App Check error (add this token in Firebase Console -> App Check -> Apps -> JARVIS -> Manage debug tokens).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = palette.textSecondary
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                OutlinedTextField(
-                    value = appCheckTokenInput,
-                    onValueChange = { appCheckTokenInput = it },
-                    label = { Text("Optional Firebase Console Debug Token (UUID)") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth().testTag("appcheck_token_input"),
-                    colors = fieldColors(palette)
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            appCheckTokenInput = UUID.randomUUID().toString()
-                            localClipboardNotice = "Generated new App Check UUID. Copy it and register it in Firebase Console -> App Check -> Manage debug tokens, then tap Apply Token."
-                        },
-                        modifier = Modifier.height(48.dp).testTag("generate_appcheck_uuid_button")
-                    ) { Text("Generate UUID", color = palette.accentPrimary) }
-
-                    OutlinedButton(
-                        onClick = {
-                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            cb?.setPrimaryClip(ClipData.newPlainText("App Check Debug Token", appCheckTokenInput.trim()))
-                            localClipboardNotice = "Debug token copied to clipboard."
-                        },
-                        enabled = appCheckTokenInput.isNotBlank(),
-                        modifier = Modifier.height(48.dp).testTag("copy_appcheck_token_button")
-                    ) { Text("Copy", color = palette.accentPrimary) }
-
-                    Button(
-                        onClick = {
-                            localClipboardNotice = null
-                            viewModel.saveCustomAppCheckToken(appCheckTokenInput)
-                        },
-                        enabled = appCheckTokenInput.isNotBlank(),
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
-                        modifier = Modifier.height(48.dp).testTag("apply_appcheck_token_button")
-                    ) { Text("Apply Token") }
-
-                    if (customAppCheckToken.isNotBlank() || appCheckTokenInput.isNotBlank()) {
-                        OutlinedButton(
-                            onClick = {
-                                appCheckTokenInput = ""
-                                localClipboardNotice = null
-                                viewModel.saveCustomAppCheckToken("")
-                            },
-                            modifier = Modifier.height(48.dp).testTag("reset_appcheck_button")
-                        ) { Text("Use reCAPTCHA", color = HudRed) }
                     }
                 }
             }

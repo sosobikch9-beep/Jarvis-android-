@@ -1,5 +1,7 @@
 package com.example.ui.components
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.view.ViewGroup
 import androidx.activity.compose.BackHandler
 import androidx.camera.core.CameraSelector
@@ -41,12 +43,18 @@ import androidx.compose.material.icons.rounded.CallEnd
 import androidx.compose.material.icons.rounded.Camera
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fingerprint
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Snooze
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +63,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -72,6 +81,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -620,3 +630,183 @@ fun LiveCameraOverlay(
         }
     }
 }
+
+@Composable
+fun ApiKeyOnboardingOverlay(
+    isVerifying: Boolean,
+    errorText: String?,
+    onSaveAndConnect: (String) -> Unit,
+    onOpenAiStudio: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    BackHandler(enabled = !isVerifying, onBack = onDismiss)
+    val palette = LocalJarvisPalette.current
+    val context = LocalContext.current
+    var apiKeyInput by remember { mutableStateOf("") }
+    var revealKey by remember { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(palette.voidBg.copy(alpha = 0.94f))
+            .statusBarsPadding()
+            .navigationBarsPadding()
+            .padding(20.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .clip(MaterialTheme.shapes.large)
+                .background(palette.surface)
+                .border(1.dp, palette.accentPrimary.copy(alpha = 0.55f), MaterialTheme.shapes.large)
+                .padding(22.dp)
+                .testTag("api_key_onboarding_overlay")
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(palette.accentPrimary.copy(alpha = 0.14f))
+                    .border(1.5.dp, palette.accentPrimary, CircleShape),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Key,
+                    contentDescription = null,
+                    tint = palette.accentPrimary,
+                    modifier = Modifier.size(28.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+            Text(
+                text = "NEURAL UPLINK REQUIRED, SIR",
+                style = MaterialTheme.typography.titleLarge,
+                color = palette.accentPrimary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "My direct Gemini relay requires your Google AI Studio API key before I can think or respond. Paste it below—I will encrypt it locally via Android Keystore and never log or share it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = palette.textSecondary,
+                textAlign = TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+
+            OutlinedTextField(
+                value = apiKeyInput,
+                onValueChange = { apiKeyInput = it },
+                label = { Text("Gemini API Key") },
+                placeholder = { Text("Paste your API key here") },
+                singleLine = true,
+                enabled = !isVerifying,
+                visualTransformation = if (revealKey) VisualTransformation.None else PasswordVisualTransformation(),
+                trailingIcon = {
+                    IconButton(
+                        onClick = { revealKey = !revealKey },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = if (revealKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            contentDescription = if (revealKey) "Hide API key" else "Show API key",
+                            tint = palette.textSecondary
+                        )
+                    }
+                },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.accentPrimary,
+                    unfocusedBorderColor = palette.border,
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("onboarding_api_key_input")
+            )
+
+            if (!errorText.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = errorText,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HudRed,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.testTag("onboarding_api_key_error")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        val pasted = cb?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                        if (pasted.isNotBlank()) apiKeyInput = pasted.trim()
+                    },
+                    enabled = !isVerifying,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("onboarding_paste_key_button")
+                ) {
+                    Text("Paste", color = palette.accentPrimary)
+                }
+
+                OutlinedButton(
+                    onClick = onOpenAiStudio,
+                    enabled = !isVerifying,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("onboarding_get_key_button")
+                ) {
+                    Icon(Icons.Rounded.OpenInNew, contentDescription = null, tint = palette.accentPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("Get Key", color = palette.accentPrimary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Button(
+                onClick = { onSaveAndConnect(apiKeyInput) },
+                enabled = !isVerifying && apiKeyInput.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accentPrimary, contentColor = palette.voidBg),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("onboarding_save_key_button")
+            ) {
+                if (isVerifying) {
+                    CircularProgressIndicator(
+                        color = palette.voidBg,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Verifying Uplink…")
+                } else {
+                    Text("Encrypt & Connect")
+                }
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+            TextButton(
+                onClick = onDismiss,
+                enabled = !isVerifying,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("onboarding_skip_key_button")
+            ) {
+                Text("Configure Later in Settings", color = palette.textSecondary)
+            }
+        }
+    }
+}
+

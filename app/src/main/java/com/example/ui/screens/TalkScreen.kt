@@ -49,6 +49,7 @@ import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Hearing
 import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Timer
@@ -142,6 +143,7 @@ fun TalkScreen(
     val errorBanner by viewModel.errorBanner.collectAsStateWithLifecycle()
     val triggeredAlert by viewModel.triggeredAlert.collectAsStateWithLifecycle()
     val statusHint by viewModel.statusHint.collectAsStateWithLifecycle()
+    val hasApiKey by viewModel.hasApiKey.collectAsStateWithLifecycle()
 
     var inputText by rememberSaveable { mutableStateOf("") }
     var showVisionSheet by remember { mutableStateOf(false) }
@@ -311,6 +313,10 @@ fun TalkScreen(
                         onCancelTimer = { viewModel.cancelTimer(it) }
                     )
 
+                    if (!hasApiKey) {
+                        MissingApiKeyBanner(onClick = { viewModel.openApiKeyPrompt() })
+                    }
+
                     if (messages.isEmpty() && streamingReply.isEmpty()) {
                         AiGreetingSpeechCard(
                             greeting = "$greetingLine. How can I help you today?",
@@ -420,6 +426,10 @@ fun TalkScreen(
                     onDismissError = { viewModel.dismissError() },
                     onCancelTimer = { viewModel.cancelTimer(it) }
                 )
+
+                if (!hasApiKey) {
+                    MissingApiKeyBanner(onClick = { viewModel.openApiKeyPrompt() })
+                }
 
                 if (messages.isEmpty() && streamingReply.isEmpty()) {
                     // Scrollable Cosmic Bento Dashboard
@@ -669,6 +679,40 @@ fun TalkScreen(
                 Text(settings.mode.directive, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                 Spacer(modifier = Modifier.height(16.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun MissingApiKeyBanner(onClick: () -> Unit) {
+    val palette = LocalJarvisPalette.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .widthIn(max = 680.dp)
+            .padding(vertical = 4.dp)
+            .clip(MaterialTheme.shapes.small)
+            .background(HudAmber.copy(alpha = 0.14f))
+            .border(1.dp, HudAmber.copy(alpha = 0.7f), MaterialTheme.shapes.small)
+            .clickable(onClick = onClick)
+            .minimumInteractiveComponentSize()
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .testTag("talk_missing_key_banner"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(Icons.Rounded.Key, contentDescription = null, tint = HudAmber, modifier = Modifier.size(20.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Gemini API Key Needed, Sir",
+                style = MaterialTheme.typography.labelLarge,
+                color = HudAmber
+            )
+            Text(
+                text = "Tap here to paste your key (or open Settings > API Key).",
+                style = MaterialTheme.typography.bodySmall,
+                color = palette.textPrimary
+            )
         }
     }
 }

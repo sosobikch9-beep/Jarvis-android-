@@ -37,39 +37,11 @@ jobs:
           if [ -s debug.keystore.base64 ] && tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore 2>/dev/null; then
             echo "Restored debug.keystore"
           else
-            echo "::warning::debug.keystore.base64 missing; generating fallback keystore (Firebase SHA-1 will not match!)."
+            echo "::warning::debug.keystore.base64 missing; generating fallback keystore."
             rm -f debug.keystore
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
           fi
           keytool -list -keystore debug.keystore -alias androiddebugkey -storepass android -keypass android | grep -E "SHA1|SHA256" || true
-
-      - name: Verify google-services.json
-        env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
-          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
-        run: |
-          if [ ! -s app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
-            printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-          fi
-          if [ ! -s app/google-services.json ] && [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
-            printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
-          fi
-          if [ ! -s app/google-services.json ]; then
-            echo "::error::app/google-services.json is missing! Either upload app/google-services.json to the repo or add a GitHub Actions secret named GOOGLE_SERVICES_JSON (paste the contents of app/google-services.json) or GOOGLE_SERVICES_JSON_BASE64."
-            exit 1
-          fi
-          python3 - <<'PY'
-          import json, sys
-          with open("app/google-services.json", "r", encoding="utf-8") as f:
-              data = json.load(f)
-          project_id = data.get("project_info", {}).get("project_id", "")
-          pkgs = [c.get("client_info", {}).get("android_client_info", {}).get("package_name", "") for c in data.get("client", [])]
-          print(f"Firebase project_id={project_id}, packages={pkgs}")
-          if "com.aistudio.jarvis.k7m2px" not in pkgs:
-              print("::warning::google-services.json does not list package com.aistudio.jarvis.k7m2px!")
-          if project_id != "gen-lang-client-0047075754":
-              print(f"::warning::google-services.json project_id ({project_id}) differs from AI Studio project (gen-lang-client-0047075754); App Check reCAPTCHA key may mismatch.")
-          PY
 
       - name: Build Release APK
         run: |

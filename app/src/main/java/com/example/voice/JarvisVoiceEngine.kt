@@ -23,19 +23,13 @@ import android.speech.tts.Voice
 import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.core.os.HandlerCompat
-import com.example.core.ensureAppCheckTokenReady
-import com.example.core.isAppCheckRecentlyFailed
+import com.example.ai.GeminiRestClient
+import com.example.ai.ModelNotFoundException
+import com.example.core.GeminiApiKeyStore
 import com.example.data.prefs.GeminiPrebuiltVoice
 import com.example.data.prefs.JarvisLanguage
 import com.example.data.prefs.JarvisMode
 import com.example.data.prefs.JarvisTtsEngine
-import com.google.firebase.Firebase
-import com.google.firebase.ai.ai
-import com.google.firebase.ai.type.InlineDataPart
-import com.google.firebase.ai.type.PublicPreviewAPI
-import com.google.firebase.ai.type.ResponseModality
-import com.google.firebase.ai.type.SpeechConfig
-import com.google.firebase.ai.type.generationConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -60,10 +54,11 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "JarvisVoiceEngine"
+private const val PRIMARY_TTS_MODEL = "gemini-3.1-flash-tts-preview"
+private const val FALLBACK_TTS_MODEL = "gemini-2.5-flash-preview-tts"
 
 data class VoiceOption(
     val name: String,
@@ -73,6 +68,8 @@ data class VoiceOption(
 
 class JarvisVoiceEngine(
     private val context: Context,
+    private val apiKeyStore: GeminiApiKeyStore,
+    private val restClient: GeminiRestClient,
     private val onTranscriptReady: (String) -> Unit,
     private val onWakePhraseDetected: () -> Unit,
     private val onSpeechCompleted: () -> Unit,
@@ -91,7 +88,6 @@ class JarvisVoiceEngine(
     private var mediaPlayer: MediaPlayer? = null
     private var activeAudioTrack: AudioTrack? = null
     private var activeTtsJob: Job? = null
-    private val geminiTtsCache = ConcurrentHashMap<String, com.google.firebase.ai.GenerativeModel>()
 
     private var mediaRecorder: MediaRecorder? = null
     private var currentRecordingPath: String? = null
@@ -297,41 +293,25 @@ class JarvisVoiceEngine(
         }
     }
 
-    @OptIn(PublicPreviewAPI::class)
-    private fun getCachedGeminiTtsModel(voiceName: String): com.google.firebase.ai.GenerativeModel {
-        return geminiTtsCache.getOrPut(voiceName) {
-            Firebase.ai.generativeModel(
-                modelName = "gemini-3.1-flash-tts-preview",
-                generationConfig = generationConfig {
-                    responseModalities = listOf(ResponseModality.AUDIO)
-                    speechConfig = SpeechConfig(
-                        voice = com.google.firebase.ai.type.Voice(voiceName)
-                    )
-                }
-            )
-        }
-    }
-
     private suspend fun tryGeminiTts(text: String): Boolean {
-        if (isAppCheckRecentlyFailed()) return false
+        val apiKey = apiKeyStore.getApiKey()
+        if (apiKey.isBlank()) return false
         return try {
-            ensureAppCheckTokenReady(context)
-            withTimeout(5_000L) {
-                val ttsModel = getCachedGeminiTtsModel(currentGeminiVoice.voiceName)
-                val response = ttsModel.generateContent("Speak: $text")
-                val audioPart = response.candidates.firstOrNull()
-                    ?.content?.parts
-                    ?.filterIsInstance<InlineDataPart>()
-                    ?.firstOrNull()
-                    ?: return@withTimeout false
+            withTimeout(7_000L) {
+                val pcmBytes = try {
+                    restClient.generateTtsPcm24k(apiKey, PRIMARY_TTS_MODEL, currentGeminiVoice.voiceName, text)
+                } catch (_: ModelNotFoundException) {
+                    restClient.generateTtsPcm24k(apiKey, FALLBACK_TTS_MODEL, currentGeminiVoice.voiceName, text)
+                } ?: return@withTimeout false
 
-                playPcm24kAudio(audioPart.inlineData)
+                if (pcmBytes.isEmpty()) return@withTimeout false
+                playPcm24kAudio(pcmBytes)
                 true
             }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.w(TAG, "Gemini TTS unavailable, falling back to system TTS: ${e.message}")
+            Log.w(TAG, "Gemini TTS unavailable (${e.javaClass.simpleName}), falling back to system TTS")
             false
         }
     }

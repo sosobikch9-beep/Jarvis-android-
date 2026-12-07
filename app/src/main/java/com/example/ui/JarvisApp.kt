@@ -75,6 +75,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.R
 import com.example.ui.components.ActiveCallOverlay
+import com.example.ui.components.ApiKeyOnboardingOverlay
 import com.example.ui.components.BootSequenceOverlay
 import com.example.ui.components.HudBackground
 import com.example.ui.components.IncomingCallOverlay
@@ -128,6 +129,9 @@ fun JarvisApp(
     val isLiveCameraOpen by viewModel.isLiveCameraOpen.collectAsStateWithLifecycle()
     val liveCommentary by viewModel.liveCommentary.collectAsStateWithLifecycle()
     val isAnalyzingFrame by viewModel.isAnalyzingFrame.collectAsStateWithLifecycle()
+    val showApiKeyPrompt by viewModel.showApiKeyOnboardingPrompt.collectAsStateWithLifecycle()
+    val isVerifyingApiKey by viewModel.isVerifyingApiKey.collectAsStateWithLifecycle()
+    val apiKeyDialogError by viewModel.apiKeyDialogError.collectAsStateWithLifecycle()
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -377,6 +381,16 @@ fun JarvisApp(
 
         if (showBootOverlay && !isLocked) {
             BootSequenceOverlay(greeting = bootGreeting, onDismiss = { viewModel.dismissBootOverlay() })
+        }
+
+        if (showApiKeyPrompt && !isLocked && !showBootOverlay) {
+            ApiKeyOnboardingOverlay(
+                isVerifying = isVerifyingApiKey,
+                errorText = apiKeyDialogError,
+                onSaveAndConnect = { key -> viewModel.saveAndVerifyApiKey(key, fromOnboarding = true) },
+                onOpenAiStudio = { viewModel.openGoogleAiStudioKeyPage() },
+                onDismiss = { viewModel.dismissApiKeyPrompt() }
+            )
         }
 
         if (isLocked) {
